@@ -873,7 +873,7 @@ namespace SWTORCombatParser.Model.LogParsing
                     return DamageType.unknown;
             }
         }
-        private static EffectType GetEffectTypeById(ReadOnlySpan<char> v)
+        internal static EffectType GetEffectTypeById(ReadOnlySpan<char> v)
         {
             switch (v)
             {

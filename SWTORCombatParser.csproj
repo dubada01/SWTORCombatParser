@@ -1,7 +1,7 @@
 <Project Sdk="Microsoft.NET.Sdk" TreatAsLocalProperty="VersionPrefix">
 
   <PropertyGroup>
-    <VersionPrefix Condition="'$(VersionPrefix)' == ''">2.6.0</VersionPrefix>
+    <VersionPrefix Condition="'$(VersionPrefix)' == ''">2.7.0</VersionPrefix>
     <OutputType>WinExe</OutputType>
     <TargetFramework>net8.0</TargetFramework>
     <ApplicationIcon>OrbsIcon.ico</ApplicationIcon>
@@ -34,18 +34,22 @@
     <OrbsPlatformCode Condition="'$(OrbsTargetPlatform)' == 'Linux'">2</OrbsPlatformCode>
     <VersionPrefix>$(OrbsReleaseVersion).$(OrbsPlatformCode)</VersionPrefix>
     <Version>$(VersionPrefix)</Version>
+    <OrbsStandaloneRevision Condition="'$(OrbsStandaloneRevision)' == ''">0</OrbsStandaloneRevision>
     <InformationalVersion>$(Version)</InformationalVersion>
+    <InformationalVersion Condition="'$(OrbsStandaloneRevision)' != '0'">$(Version).$(OrbsStandaloneRevision)</InformationalVersion>
     <IncludeSourceRevisionInInformationalVersion>false</IncludeSourceRevisionInInformationalVersion>
-    <!-- CLR/file metadata and MSIX require a fourth component, always zero. -->
-    <AssemblyVersion>$(Version).0</AssemblyVersion>
-    <FileVersion>$(Version).0</FileVersion>
+    <!-- Store builds use revision zero. Standalone Windows releases may specify a revision. -->
+    <AssemblyVersion>$(Version).$(OrbsStandaloneRevision)</AssemblyVersion>
+    <FileVersion>$(AssemblyVersion)</FileVersion>
   </PropertyGroup>
 
   <Target Name="ValidateOrbsPlatformVersion" BeforeTargets="GenerateAssemblyInfo;Publish;Pack">
     <Error Condition="!$([System.Text.RegularExpressions.Regex]::IsMatch('$(Version)', '^\d+\.\d+\.$(OrbsPlatformCode)$'))"
            Text="Use major.minor.platform: $(OrbsTargetPlatform) versions must end in .$(OrbsPlatformCode) (Windows .0, macOS .1, Linux .2). Requested: $(Version)." />
-    <Error Condition="'$(AssemblyVersion)' != '$(Version).0' or '$(FileVersion)' != '$(Version).0'"
-           Text="AssemblyVersion and FileVersion must be $(Version).0 for public version $(Version)." />
+    <Error Condition="'$(OrbsStandaloneRevision)' != '0' and ('$(OrbsTargetPlatform)' != 'Windows' or !$([System.Text.RegularExpressions.Regex]::IsMatch('$(OrbsStandaloneRevision)', '^[1-9][0-9]{0,4}$')) or $(OrbsStandaloneRevision) &gt; 65534)"
+           Text="Only standalone Windows builds can set a nonzero revision. Use an integer from 1 to 65534." />
+    <Error Condition="'$(AssemblyVersion)' != '$(Version).$(OrbsStandaloneRevision)' or '$(FileVersion)' != '$(AssemblyVersion)'"
+           Text="AssemblyVersion and FileVersion must match the platform version with its revision." />
   </Target>
 
   <ItemGroup Condition="'$(OrbsTargetPlatform)' == 'Windows'">

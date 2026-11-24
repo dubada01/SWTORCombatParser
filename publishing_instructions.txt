@@ -19,8 +19,10 @@ BUILD FOR THE STORE
 
 This produces a complete x64, Release, self-contained package (including .NET).
 The default version comes from SWTORCombatParser.csproj's VersionPrefix. Increase
-it before the next release; the fourth component must be 0 for Store submissions.
-Use -Version 2.4.0.0 to override it for both the app and package.
+the major or minor component before the next release. Public versions use
+major.minor.platform, with Windows .0, macOS .1 and Linux .2.
+Use -Version 2.5.0 to override the Windows app version. MSIX requires a fourth
+component, so the script packages it as 2.5.0.0 automatically.
 
 Upload the printed .appxupload file to Microsoft Partner Center. Do not unpack,
 edit, repack, or sign it. The Store signs accepted packages. Existing Store name,
@@ -82,6 +84,8 @@ For API-driven flight/production submissions, see
 build\Publish-StorePackage.ps1. The publisher defaults
 to an offline Plan; it requires a connected Partner Center Entra application
 before it can submit anything.
+Pass -ReleaseNotesFile <path> to a production plan or submission to set the
+English (US) Store listing's "What's new" text.
 
 If you stop using local test builds, uninstall "Orbs (Packaging Test)" through
 Windows Installed Apps. The public test certificate can be removed separately

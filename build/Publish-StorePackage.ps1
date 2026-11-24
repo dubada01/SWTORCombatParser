@@ -15,7 +15,7 @@ three variables are absent. Credentials must never be committed.
 param(
     [ValidateSet('Plan','Submit','Status')][string]$Action = 'Plan',
     [ValidateSet('Flight','Production')][string]$Target = 'Flight',
-    [string]$PackagePath, [string]$FlightId, [string]$SubmissionId,
+    [string]$PackagePath, [string]$FlightId, [string]$SubmissionId, [string]$ReleaseNotesFile,
     [ValidateSet('Immediate','Manual')][string]$PublishMode
 )
 $ErrorActionPreference = 'Stop'

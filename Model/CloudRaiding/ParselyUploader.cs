@@ -99,7 +99,7 @@ namespace SWTORCombatParser.Model.CloudRaiding
         {
             var connection = OfflineHttpHandler.CreateClient();
             connection.Timeout = TimeSpan.FromSeconds(300);
-            connection.DefaultRequestHeaders.Add("User-Agent", "Orbs v" + Assembly.GetExecutingAssembly().GetName().Version);
+            connection.DefaultRequestHeaders.Add("User-Agent", "Orbs v" + Assembly.GetExecutingAssembly().GetName().Version.ToString(3));
             return connection;
         }
         static string ReadAllText(string file)

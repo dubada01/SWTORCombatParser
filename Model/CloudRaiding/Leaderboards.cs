@@ -15,7 +15,9 @@ namespace SWTORCombatParser.Model.CloudRaiding
         Off,
         AllDiciplines,
         LocalDicipline,
-        LocalRole
+        LocalRole,
+        ParselyAllDisciplines,
+        ParselyByDiscipline
     }
     public class StandingsUpdateInfo
     {
@@ -41,6 +43,8 @@ namespace SWTORCombatParser.Model.CloudRaiding
         private static (string Boss, string Encounter, LeaderboardType Type, string Class, string Version)? _benchmarkContext;
 
         private static double _maxParseValue = 500000;
+        public static bool UsesParsely(this LeaderboardType type) =>
+            type is LeaderboardType.ParselyAllDisciplines or LeaderboardType.ParselyByDiscipline;
         public static async void Init()
         {
             var lbVersion = await API_Connection.GetCurrentLeaderboardVersion();
@@ -55,33 +59,36 @@ namespace SWTORCombatParser.Model.CloudRaiding
             _benchmarkBundle = null;
             _nextBenchmarkCheck = DateTime.MinValue;
             LeaderboardTypeChanged.InvokeSafely(CurrentLeaderboardType);
-            if (CurrentCombat == null)
+            var combat = CurrentCombat;
+            if (combat == null || type.UsesParsely())
                 return;
             Task.Run(() =>
             {
-                StartGetPlayerLeaderboardStandings(CurrentCombat);
-                StartGetTopLeaderboardEntries(CurrentCombat);
+                StartGetPlayerLeaderboardStandings(combat);
+                StartGetTopLeaderboardEntries(combat);
             });
 
         }
 
         public static void UpdateOverlaysWithNewLeaderboard(Combat combat, bool reloadLb)
         {
-            if (combat.IsCombatWithBoss)
+            // Keep the selection available when the user changes providers on a finished fight.
+            CurrentCombat = combat.IsCombatWithBoss ? combat : null;
+            if (CurrentCombat == null || CurrentLeaderboardType == LeaderboardType.Off || CurrentLeaderboardType.UsesParsely())
+                return;
+            Task.Run(() =>
             {
-                Task.Run(() =>
-                {
-                    if(reloadLb)
-                        Reset();
-                    StartGetTopLeaderboardEntries(combat);
-                    StartGetPlayerLeaderboardStandings(combat);
-                });
-            }
+                if (reloadLb)
+                    Reset();
+                StartGetTopLeaderboardEntries(combat);
+                StartGetPlayerLeaderboardStandings(combat);
+            });
         }
         public static void StartGetTopLeaderboardEntries(Combat newCombat)
         {
             lock (_getLock)
             {
+                if (CurrentLeaderboardType.UsesParsely()) return;
                 if (CurrentLeaderboardType == LeaderboardType.Off)
                 {
                     TopLeaderboards = new ConcurrentDictionary<LeaderboardEntryType, (string, double)>();
@@ -89,8 +96,6 @@ namespace SWTORCombatParser.Model.CloudRaiding
                     return;
                 }
 
-                var state = CombatLogStateBuilder.CurrentState;
-                CurrentCombat = newCombat;
                 if (TopLeaderboards.Count > 0)
                 {
                     TopLeaderboardEntriesAvailable.InvokeSafely(TopLeaderboards.ToDictionary());
@@ -117,6 +122,7 @@ namespace SWTORCombatParser.Model.CloudRaiding
         {
             lock (_updateLock)
             {
+                if (CurrentLeaderboardType.UsesParsely()) return;
                 LeaderboardStandings = new Dictionary<Entity, ConcurrentDictionary<LeaderboardEntryType, (double, bool)>>();
                 if (CurrentLeaderboardType == LeaderboardType.Off)
                 {
@@ -134,6 +140,7 @@ namespace SWTORCombatParser.Model.CloudRaiding
                     SetPercentiles(newCombat);
                     _benchmarkContext = context;
                 }
+                var benchmarks = _benchmarkBundle;
                 foreach (var participant in newCombat.CharacterParticipants.Values)
                 {
                     if (!LeaderboardStandings.ContainsKey(participant))
@@ -161,9 +168,9 @@ namespace SWTORCombatParser.Model.CloudRaiding
                     Parallel.ForEach(Enum.GetValues(typeof(LeaderboardEntryType)).Cast<LeaderboardEntryType>(), enumVal =>
                     {
                         var currentValue = GetValueForLeaderboardEntry(enumVal, newCombat, participant);
-                        if (_benchmarkBundle != null)
+                        if (benchmarks != null)
                         {
-                            if (_benchmarkBundle.Metrics.TryGetValue(enumVal.ToString(), out var benchmark) && benchmark.Rank(currentValue) is int rank)
+                            if (benchmarks.Metrics.TryGetValue(enumVal.ToString(), out var benchmark) && benchmark.Rank(currentValue) is int rank)
                                 LeaderboardStandings[participant][enumVal] = (rank, false);
                             return;
                         }

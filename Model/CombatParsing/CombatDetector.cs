@@ -39,6 +39,9 @@ namespace SWTORCombatParser.Model.CombatParsing
         private DateTime _exitCombatDetectedTime;
         private bool _checkLogsForTimtout;
         private EncounterInfo _currentEncounter;
+        private readonly LogState? _state;
+        private LogState State => _state ?? CombatLogStateBuilder.CurrentState;
+        internal bool HasPendingExit => _checkLogsForTimtout;
 
         public event Action<CombatState, bool> AlertExitCombatTimedOut = delegate { };
 
@@ -47,6 +50,8 @@ namespace SWTORCombatParser.Model.CombatParsing
             _timeoutTimer.AutoReset = false;
             _timeoutTimer.Elapsed += (_, _) => ExitCombatTimedOut(true);
         }
+
+        internal CombatDetector(LogState state) : this() => _state = state;
 
         public void Reset()
         {
@@ -101,7 +106,7 @@ namespace SWTORCombatParser.Model.CombatParsing
                         return CombatState.ExitedByEntering;
                     }
                     _inCombatStartTime = line.TimeStamp;
-                    _currentEncounter = CombatLogStateBuilder.CurrentState.GetEncounterActiveAtTime(line.TimeStamp);
+                    _currentEncounter = State.GetEncounterActiveAtTime(line.TimeStamp);
                     Reset();
                     InCombat = true;
                     return CombatState.EnteredCombat;
@@ -111,7 +116,7 @@ namespace SWTORCombatParser.Model.CombatParsing
 
             if (_currentEncounter == null)
             {
-                _currentEncounter = CombatLogStateBuilder.CurrentState.GetEncounterActiveAtTime(line.TimeStamp);
+                _currentEncounter = State.GetEncounterActiveAtTime(line.TimeStamp);
             }
             if (_currentEncounter.BossInfos == null)
             {
@@ -160,11 +165,11 @@ namespace SWTORCombatParser.Model.CombatParsing
             }
             if (_bossCombat && _combatResNames.Contains(line.AbilityId) && line.Effect.EffectId == _7_0LogParsing.AbilityActivateId)
             {
-                revivedPlayers.Add(CombatLogStateBuilder.CurrentState.GetPlayerTargetAtTime(line.Source, line.TimeStamp).Entity);
+                revivedPlayers.Add(State.GetPlayerTargetAtTime(line.Source, line.TimeStamp).Entity);
             }
             if (_bossCombat && _combatResNames.Contains(line.AbilityId) && line.Effect.EffectId == _7_0LogParsing.AbilityCancelId)
             {
-                revivedPlayers.Remove(CombatLogStateBuilder.CurrentState.GetPlayerTargetAtTime(line.Source, line.TimeStamp).Entity);
+                revivedPlayers.Remove(State.GetPlayerTargetAtTime(line.Source, line.TimeStamp).Entity);
             }
 
             if (_bossCombat && line.AbilityId == _boonOfSpiritId)
@@ -253,12 +258,12 @@ namespace SWTORCombatParser.Model.CombatParsing
 
         private bool AreAllParticipantsDead(DateTime logTime)
         {
-            var characterClassUpdates = CombatLogStateBuilder.CurrentState.PlayerClassChangeInfo;
+            var characterClassUpdates = State.PlayerClassChangeInfo;
             var charactersWhoChangedAfterCombatStart = characterClassUpdates
                 .Where(kvp => kvp.Value.Keys.Any(k => k >= _inCombatStartTime && k <= logTime))
                 .Select(kvp => kvp.Key).ToList();
             return charactersWhoChangedAfterCombatStart.Count > 0 && charactersWhoChangedAfterCombatStart
-                .All(c => CombatLogStateBuilder.CurrentState.WasPlayerDeadAtTime(c, logTime));
+                .All(c => State.WasPlayerDeadAtTime(c, logTime));
         }
 
         private CombatState ExitCombatDetected(ParsedLogEntry log, bool isRealTime, double timeOutSec)

@@ -3,9 +3,11 @@
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:vm="clr-namespace:SWTORCombatParser.ViewModels.Overlays"
         xmlns:overlay="clr-namespace:SWTORCombatParser.Views.Overlay"
+        xmlns:converters="clr-namespace:SWTORCombatParser.Utilities.Converters"
         x:DataType="vm:OverlayViewModel" Classes="OrbsDialog"
         Width="940" Height="660" MinWidth="800" MinHeight="500"
         WindowStartupLocation="CenterOwner" Title="Overlay settings">
+    <Window.Resources><converters:EnumDisplayNameConverter x:Key="LeaderboardLabel"/></Window.Resources>
     <Grid RowDefinitions="Auto,*,Auto" Margin="20,16">
         <Grid ColumnDefinitions="*,Auto,Auto" Margin="0,0,0,16">
             <CheckBox Content="Lock positions" IsChecked="{Binding OverlaysLocked}" VerticalAlignment="Center"
@@ -18,9 +20,12 @@
             <TabItem Header="Combat metrics">
                 <Grid RowDefinitions="*,Auto" Margin="0,16,0,0">
                     <overlay:CombatMetricsConfigView/>
-                    <Grid Grid.Row="1" ColumnDefinitions="Auto,180,*,Auto,140" Margin="0,16,0,0">
-                        <TextBlock Text="Leaderboard" Classes="FieldLabel" Margin="0,0,10,0"/>
-                        <ComboBox Grid.Column="1" ItemsSource="{Binding LeaderboardTypes}" SelectedItem="{Binding SelectedLeaderboardType}"/>
+                    <Grid Grid.Row="1" ColumnDefinitions="Auto,210,*,Auto,140" Margin="0,16,0,0">
+                        <TextBlock Text="Leaderboard source" Classes="FieldLabel" Margin="0,0,10,0"/>
+                        <ComboBox Grid.Column="1" ItemsSource="{Binding LeaderboardTypes}" SelectedItem="{Binding SelectedLeaderboardType}"
+                                  ToolTip.Tip="Parsely shows the 100th percentile as the top row. By discipline ranks each player against their discipline and uses your discipline for the top row.">
+                            <ComboBox.ItemTemplate><DataTemplate><TextBlock Text="{Binding ., Converter={StaticResource LeaderboardLabel}, Mode=OneWay}"/></DataTemplate></ComboBox.ItemTemplate>
+                        </ComboBox>
                         <CheckBox Grid.Column="3" Content="Role layouts" IsChecked="{Binding UseDynamicLayout}" Margin="12,0"
                                   ToolTip.Tip="Keep a separate overlay layout for damage, healing, and tank roles."/>
                         <ComboBox Grid.Column="4" ItemsSource="{Binding AvailableTypes}" SelectedItem="{Binding SelectedType}"

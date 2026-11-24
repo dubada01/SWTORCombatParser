@@ -4,6 +4,7 @@ using System.Text.RegularExpressions;
 using Avalonia.Data;
 using Avalonia.Data.Converters;
 using SWTORCombatParser.DataStructures;
+using SWTORCombatParser.Model.CloudRaiding;
 using SWTORCombatParser.Model.Phases;
 using SWTORCombatParser.ViewModels.BattleReview;
 
@@ -13,6 +14,16 @@ public sealed class EnumDisplayNameConverter : IValueConverter
 {
     public object Convert(object? value, Type targetType, object? parameter, CultureInfo culture)
     {
+        if (value is LeaderboardType leaderboard)
+            return leaderboard switch
+            {
+                LeaderboardType.AllDiciplines => "Orbs · All disciplines",
+                LeaderboardType.LocalDicipline => "Orbs · Local discipline",
+                LeaderboardType.LocalRole => "Orbs · Local role",
+                LeaderboardType.ParselyAllDisciplines => "Parsely · All disciplines",
+                LeaderboardType.ParselyByDiscipline => "Parsely · By discipline",
+                _ => leaderboard.ToString()
+            };
         if (value is SWTORCombatParser.ViewModels.Overviews.SortingOption grouping)
             return grouping switch { SWTORCombatParser.ViewModels.Overviews.SortingOption.BySource => "Source", SWTORCombatParser.ViewModels.Overviews.SortingOption.ByTarget => "Target", _ => "Ability" };
         if (Equals(parameter, "LogReview") && value is DisplayType category && (category == DisplayType.Damage || category == DisplayType.Healing))

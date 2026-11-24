@@ -39,6 +39,9 @@ namespace SWTORCombatParser.DataStructures.EncounterInfo
             }
             set => targetsRequiredForKill = value;
         }
+
+        internal bool HasRequiredDeaths(IReadOnlySet<long> deadTargets) => TargetsRequiredForKill.Count > 0 &&
+            (IsOpenWorld ? TargetsRequiredForKill.Any(deadTargets.Contains) : TargetsRequiredForKill.All(deadTargets.Contains));
     }
 
     public class MapInfo
@@ -72,6 +75,7 @@ namespace SWTORCombatParser.DataStructures.EncounterInfo
                 Name = source.Name,
                 BossNames = source.BossNames,
                 BossIds = source.BossIds,
+                UseVeteranIdsForMaster = source.UseVeteranIdsForMaster,
                 EncounterType = source.EncounterType,
                 BossInfos = source.BossInfos,
                 MapInfo = source.MapInfo,
@@ -102,6 +106,7 @@ namespace SWTORCombatParser.DataStructures.EncounterInfo
 
 
         public EncounterType EncounterType { get; set; }
+        public bool UseVeteranIdsForMaster { get; set; } = true;
         public string LogName { get; set; }
         public bool IsOpenWorld { get; set; }
         public ulong LogId { get; set; }
@@ -129,22 +134,24 @@ namespace SWTORCombatParser.DataStructures.EncounterInfo
         }
         private List<BossInfo> GetBossInfos()
         {
-            foreach (var boss in bossIds)
-            {
-                if (!RequiredIdsForKill.ContainsKey(boss.Key))
-                {
-                    RequiredIdsForKill.Add(boss.Key, boss.Value);
-                }
-            }
             if (bossIds.Count > 0)
             {
-                return BossIds.Select(bi => new BossInfo()
+                var bosses = new List<BossInfo>(bossIds.Count);
+                foreach (var (name, modes) in BossIds)
                 {
-                    EncounterName = bi.Key,
-                    TargetIds = bi.Value[GetKey(bi.Value, bi.Value.Keys.ToList())].Select(id => id).ToList(),
-                    TargetsRequiredForKill = RequiredIdsForKill[bi.Key][GetKey(bi.Value, bi.Value.Keys.ToList())].Select(id => id).ToList(),
-                    AbilityRequiredForKill = GetAbilityForKill(bi),
-                }).ToList();
+                    var mode = GetBossMode(modes);
+                    if (!modes.TryGetValue(mode, out var targets)) continue;
+                    RequiredIdsForKill.TryGetValue(name, out var requiredModes);
+                    var abilityModes = RequiredAbilitiesForKill?.GetValueOrDefault(name);
+                    bosses.Add(new BossInfo
+                    {
+                        EncounterName = name,
+                        TargetIds = targets.ToList(),
+                        TargetsRequiredForKill = requiredModes?.GetValueOrDefault(mode)?.ToList() ?? new List<long>(),
+                        AbilityRequiredForKill = abilityModes?.GetValueOrDefault(mode) ?? 0
+                    });
+                }
+                return bosses;
             }
             if (bossNames.Count == 0)
                 return new List<BossInfo>();
@@ -156,24 +163,15 @@ namespace SWTORCombatParser.DataStructures.EncounterInfo
             }).ToList();
         }
 
-        private ulong GetAbilityForKill(KeyValuePair<string, Dictionary<string, List<long>>> bi)
+        private string GetBossMode(Dictionary<string, List<long>> modes)
         {
-            if (!RequiredAbilitiesForKill.ContainsKey(bi.Key))
-                return 0;
-            if (!RequiredAbilitiesForKill[bi.Key].ContainsKey(GetKey(bi.Value, bi.Value.Keys.ToList())))
-                return 0;
-            return RequiredAbilitiesForKill[bi.Key][GetKey(bi.Value, bi.Value.Keys.ToList())];
-        }
-
-        private string GetKey(Dictionary<string, List<long>> self, List<string> availableModes)
-        {
-            if (NumberOfPlayer.Contains("4") && availableModes.All(m => m == "All"))
-                return "All";
-            if (NumberOfPlayer.Contains("4") && availableModes.All(m => m != "All"))
-                return ((Difficutly == "Story" ? "Veteran" : Difficutly) + " " + NumberOfPlayer.Split(" ")[0]);
-            if (self.Keys.Any(k => k.Contains(Difficutly)))
-                return Difficutly + " " + NumberOfPlayer.Split(" ")[0];
-            return ((Difficutly == "Master" ? "Veteran" : Difficutly) + " " + NumberOfPlayer.Split(" ")[0]);
+            if (modes.ContainsKey("All")) return "All";
+            var size = NumberOfPlayer.Split(' ')[0];
+            if (size == "4" && Difficutly == "Story") return "Veteran 4";
+            var mode = $"{Difficutly} {size}";
+            if (modes.ContainsKey(mode)) return mode;
+            // Older operations and Story flashpoints use the Veteran definitions.
+            return UseVeteranIdsForMaster && Difficutly == "Master" && size != "4" ? $"Veteran {size}" : mode;
         }
         public bool IsBossEncounter => BossInfos?.Count != 0 && !IsOpenWorld;
         public bool IsPvpEncounter => (int)EncounterType >= 4 && !IsOpenWorld;

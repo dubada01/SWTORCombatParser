@@ -68,9 +68,9 @@ public class CombatLogIndexTests
         {
             Area("00:00:00.000", "Hammer Station {833571547775682} 4 Player Veteran {836045448953657}"),
             Event("00:00:01.000", "EnterCombat {836045448945489}"),
-            Hit("00:00:02.000", "Battlelord Kreshan {0}:44"),
+            Hit("00:00:02.000", "Battlelord Kreshan {3184361767698432}:44"),
             "[00:00:03.000] [@Tester#123/Lana Beniko {3600471084236800}:55] [] [] [Event {836045448945472}: ExitCombat {836045448945490}]",
-            Hit("00:00:08.000", "Battlelord Kreshan {0}:44"),
+            Hit("00:00:08.000", "Battlelord Kreshan {3184361767698432}:44"),
             Event("00:00:10.000", "ExitCombat {836045448945490}")
         });
         var indexed = (await Service().RefreshAsync(_logs)).Single();
@@ -78,6 +78,132 @@ public class CombatLogIndexTests
         Assert.That(indexed.Encounters, Has.Count.EqualTo(1));
         Assert.That((indexed.Encounters.Single().EndTime - indexed.Encounters.Single().StartTime).TotalSeconds, Is.EqualTo(9));
         Assert.That(indexed.Players, Is.EqualTo(new[] { "Tester" }));
+    }
+
+    [TestCase("Story", 836045448953651L)]
+    [TestCase("Veteran", 836045448953652L)]
+    public async Task RecognizesChildrenOfNulBossKillsByIdInBothModes(string mode, long modeId)
+    {
+        // Use stand-in display names so only the log IDs can identify the area and bosses.
+        var lines = new List<string> { Area("10:00:00.000", $"Test Area {{945872057663605}} 8 Player {mode} {{{modeId}}}") };
+        var bossIds = new[] { 4922389003501568L, 4932512241418240L, 4946380690817024L };
+        for (var i = 0; i < bossIds.Length; i++)
+        {
+            var target = $"Test NPC {{{bossIds[i]}}}:42";
+            lines.Add(Event($"10:{i:00}:01.000", "EnterCombat {836045448945489}"));
+            lines.Add(Hit($"10:{i:00}:02.000", target));
+            lines.Add(Death($"10:{i:00}:03.000", target));
+            lines.Add(Event($"10:{i:00}:04.000", "ExitCombat {836045448945490}"));
+        }
+        File.WriteAllLines(Path.Combine(_logs, "combat_2026-11-06_10_00_00.txt"), lines);
+
+        var fights = (await Service().RefreshAsync(_logs)).Single().Encounters;
+        Assert.That(fights.Select(fight => fight.BossName), Is.EqualTo(new[] { "Nul Acolyte", "Force Beast", "Last Daughter" }));
+        Assert.That(fights.All(fight => fight.EncounterName == "Children of Nul" && fight.ActivityType == "Operation" &&
+            fight.PlayerCount == 8 && fight.Difficulty == mode && fight.Outcome == "Kill"), Is.True);
+    }
+
+    [TestCase("8 Player Master {836045448953655}")]
+    [TestCase("16 Player Veteran {836045448953654}")]
+    public async Task ChildrenOfNulOnlyUsesConfirmedBossModes(string mode)
+    {
+        File.WriteAllLines(Path.Combine(_logs, "combat_2026-11-06_10_00_00.txt"), new[]
+        {
+            Area("10:00:00.000", $"Children of Nul {{945872057663605}} {mode}"),
+            Event("10:00:01.000", "EnterCombat {836045448945489}"),
+            Hit("10:00:02.000", "Nul Acolyte {4922389003501568}:42"),
+            Event("10:00:03.000", "ExitCombat {836045448945490}")
+        });
+        var fight = (await Service().RefreshAsync(_logs)).Single().Encounters.Single();
+        Assert.That(fight.BossName, Is.Empty);
+    }
+
+    [Test]
+    public async Task MasterTerrorUsesParserFallbackAndCountsTheSeparateKillTargetAfterReentry()
+    {
+        const string terror = "The Terror From Beyond {3025271884087296}:42";
+        var path = Path.Combine(_logs, "combat_2026-11-06_10_00_00.txt");
+        File.WriteAllLines(path, new[]
+        {
+            Area("10:00:00.000", "Asation {137438992720} 8 Player Master {836045448953655}"),
+            Event("10:00:01.000", "EnterCombat {836045448945489}"),
+            Hit("10:00:02.000", terror),
+            Event("10:00:03.000", "ExitCombat {836045448945490}"),
+            Hit("10:00:05.000", terror),
+            Event("10:00:07.000", "EnterCombat {836045448945489}"),
+            Death("10:00:08.000", "The Terror From Beyond {3014921012903936}:43"),
+            Event("10:00:09.000", "ExitCombat {836045448945490}"),
+            Event("10:00:10.000", "EnterCombat {836045448945489}"),
+            Hit("10:00:11.000", terror),
+            Event("10:00:12.000", "ExitCombat {836045448945490}")
+        });
+
+        var indexed = await Service().RefreshAsync(_logs);
+        Assert.That(CombatLogSearch.Search(indexed, new CombatLogSearchFilter { Keywords = "TFB NiM Tester" }), Has.Count.EqualTo(1));
+        var fights = indexed.Single().Encounters;
+        Assert.That(fights.Select(fight => fight.BossName), Is.EqualTo(new[] { "The Terror From Beyond", "The Terror From Beyond" }));
+        Assert.That(fights.Select(fight => fight.Outcome), Is.EqualTo(new[] { "Kill", "Attempt" }));
+        Assert.That(fights[0].EndTime - fights[0].StartTime, Is.EqualTo(TimeSpan.FromSeconds(7)));
+    }
+
+    [Test]
+    public async Task CountsVictoryAbilityEvenWhenItPrecedesBossIdentification()
+    {
+        File.WriteAllLines(Path.Combine(_logs, "combat_2026-11-06_10_00_00.txt"), new[]
+        {
+            Area("10:00:00.000", "Dxun - The CI-004 Facility {833571547775792} 8 Player Master {836045448953655}"),
+            Event("10:00:01.000", "EnterCombat {836045448945489}"),
+            "[10:00:02.000] [@Tester#123] [=] [Victory {4381085685252096}] [Event {836045448945472}: AbilityActivate {836045448945479}]",
+            Hit("10:00:03.000", "Trandosian {4381150109761536}:44"),
+            Event("10:00:04.000", "ExitCombat {836045448945490}")
+        });
+        var fight = (await Service().RefreshAsync(_logs)).Single().Encounters.Single();
+        Assert.That(fight.BossName, Is.EqualTo("Trandosians"));
+        Assert.That(fight.Outcome, Is.EqualTo("Kill"));
+    }
+
+    [Test]
+    public async Task APartialMultiTargetKillIsStillAnAttempt()
+    {
+        const string kelsara = "Kel'sara {3013336169971712}:42";
+        const string ciphas = "Ciphas {3013331875004416}:43";
+        const string heirad = "Heirad {3013327580037120}:44";
+        File.WriteAllLines(Path.Combine(_logs, "combat_2026-11-06_10_00_00.txt"), new[]
+        {
+            Area("10:00:00.000", "Asation {137438992720} 8 Player Veteran {836045448953652}"),
+            Event("10:00:01.000", "EnterCombat {836045448945489}"),
+            Hit("10:00:02.000", kelsara),
+            Death("10:00:03.000", kelsara),
+            Event("10:00:04.000", "ExitCombat {836045448945490}"),
+            Event("10:00:10.000", "EnterCombat {836045448945489}"),
+            Hit("10:00:11.000", kelsara),
+            Death("10:00:12.000", ciphas),
+            Death("10:00:13.000", heirad),
+            Death("10:00:14.000", kelsara)
+        });
+        var fights = (await Service().RefreshAsync(_logs)).Single().Encounters;
+        Assert.That(fights.Select(fight => fight.BossName), Is.EqualTo(new[] { "The Dread Guard", "The Dread Guard" }));
+        Assert.That(fights.Select(fight => fight.Outcome), Is.EqualTo(new[] { "Attempt", "Kill" }));
+    }
+
+    [Test]
+    public async Task RefreshReclassifiesOldSummariesEvenWhenTheSourceHasNotChanged()
+    {
+        var path = Path.Combine(_logs, "combat_2026-11-06_10_00_00.txt");
+        File.WriteAllLines(path, SimpleCombat());
+        await Service().RefreshAsync(_logs);
+        var cachePath = Directory.GetFiles(_cache).Single();
+        var cache = JsonNode.Parse(File.ReadAllText(cachePath));
+        var cachedLog = cache["Logs"][0].AsObject();
+        cachedLog.Remove("ScanVersion");
+        cachedLog["Encounters"][0]["Outcome"] = "Kill";
+        File.WriteAllText(cachePath, cache.ToJsonString());
+
+        var service = Service();
+        Assert.That(service.GetCached(_logs).Single().Encounters.Single().Outcome, Is.EqualTo("Kill"));
+        var refreshed = await service.RefreshAsync(_logs);
+        Assert.That(refreshed.Single().Encounters.Single().Outcome, Is.EqualTo("Attempt"));
+        Assert.That(Service().GetCached(_logs).Single().Encounters.Single().Outcome, Is.EqualTo("Attempt"));
     }
 
     [Test]
@@ -319,6 +445,35 @@ public class CombatLogIndexTests
         Assert.That(CombatLogSearch.Search(new[] { log }, new CombatLogSearchFilter { BossName = "gharj", Difficulty = "story", PlayerName = "ALI" }), Has.Count.EqualTo(1));
     }
 
+    [TestCase("TFB NiM", "terror")]
+    [TestCase("nightmare mode, tfb 8m alice", "terror")]
+    [TestCase("asation master-mode", "terror")]
+    [TestCase("SNV HM", "mixed")]
+    [TestCase("Scum and Villainy Hard Mode", "mixed")]
+    [TestCase("KP", "karagga")]
+    [TestCase("kp HM", "karagga")]
+    [TestCase("Bestia", "palace")]
+    [TestCase("dp bestia alice kill", "palace")]
+    [TestCase("nightmare pilgrim", "open world")]
+    public void KeywordsMatchAliasesAndFieldsWithinTheSameCombat(string keywords, string expected)
+    {
+        var terror = new IndexedEncounter { EncounterName = "Terror From Beyond", EncounterLogName = "Asation", Difficulty = "Master",
+            PlayerCount = 8, Players = new() { "Alice" } };
+        var scum = new IndexedEncounter { EncounterName = "Scum and Villainy", Difficulty = "Veteran", Players = new() { "Bob" } };
+        var palace = new IndexedEncounter { EncounterName = "The Dread Palace", BossName = "Dread Master Bestia", Difficulty = "Veteran", Players = new() { "Alice" }, Outcome = "Kill" };
+        var mixed = new IndexedCombatLog { FileName = "mixed", Encounters = new() { scum,
+            new() { EncounterName = "Terror From Beyond", Difficulty = "Veteran" },
+            new() { EncounterName = "Dxun", Difficulty = "Master" } } };
+        var logs = new[] { new IndexedCombatLog { FileName = "terror", Encounters = new() { terror } }, mixed,
+            new IndexedCombatLog { FileName = "palace", Encounters = new() { palace } },
+            new IndexedCombatLog { FileName = "karagga", Encounters = new() { new() { EncounterName = "Karagga's Palace", Difficulty = "Veteran" } } },
+            new IndexedCombatLog { FileName = "open world", Encounters = new() { new() { BossName = "Nightmare Pilgrim" } } } };
+
+        Assert.That(CombatLogSearch.Search(logs, new CombatLogSearchFilter { Keywords = keywords }).Select(log => log.FileName),
+            Is.EqualTo(new[] { expected }));
+        Assert.That(CombatLogSearch.Search(logs, new CombatLogSearchFilter { Keywords = "SNV HM", PlayerName = "Alice" }), Is.Empty);
+    }
+
     [Test]
     public async Task BundledCombatLogRecognizesHammerStationAndDoesNotModifyLiveParser()
     {
@@ -338,7 +493,7 @@ public class CombatLogIndexTests
     {
         Area("10:00:00.000", "Hammer Station {833571547775682} 4 Player Veteran {836045448953657}"),
         Event("10:00:01.000", "EnterCombat {836045448945489}"),
-        Hit("10:00:02.000", "Battlelord Kreshan {0}:44"),
+        Hit("10:00:02.000", "Battlelord Kreshan {3184361767698432}:44"),
         Event("10:00:10.000", "ExitCombat {836045448945490}")
     };
     private static string Area(string time, string area) => $"[{time}] [@Tester#123|(0,0,0,0)|(100/100)] [] [] [AreaEntered {{836045448953664}}: {area}]";

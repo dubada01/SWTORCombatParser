@@ -157,7 +157,13 @@ public sealed partial class ConfigurationHarnessApp
                 "Returning to Damage restores its correct displayed order");
             var bob = combat.CharacterParticipants[2];
             combat.TotalEffectiveFluffDamage[bob] = 90000;
+            var publishedRows = new List<(NotifyCollectionChangedAction Action, string[] Names)>();
+            model.PartyMembers.CollectionChanged += (_, change) =>
+                publishedRows.Add((change.Action, model.PartyMembers.Select(m => m.PlayerName).ToArray()));
             model.UpdateCombat(combat); await SettleOverlay();
+            Program.Check(publishedRows.Count == 1 && publishedRows[0].Action == NotifyCollectionChangedAction.Reset &&
+                publishedRows[0].Names.SequenceEqual(new[] { "Player 02", "Player 01", "Player 03", "Total" }),
+                "Live rank changes publish the final sorted rows in one notification");
             Program.Check(model.PartyMembers[0]._entity.LogId == 2 && ReferenceEquals(grid.SelectedItem, alice), "Live rank changes move rows without losing the selected player");
             Program.Check(DisplayedRaidOrder(grid).SequenceEqual(model.PartyMembers.Select(m => m.PlayerName)), "Live rank changes update the displayed table order");
             Program.Check(ReferenceEquals(grid.ItemsSource, model.PartyMembers) && initialColumns.SequenceEqual(grid.Columns), "Sorting and live rank changes never replace ItemsSource or columns");
@@ -210,7 +216,11 @@ public sealed partial class ConfigurationHarnessApp
                 "Player joins and departures preserve surviving row objects");
 
             var replacement = RaidDataCombat(3, 200);
+            publishedRows.Clear();
             await Task.Run(() => model.UpdateCombat(replacement)); await SettleOverlay();
+            Program.Check(publishedRows.Count == 1 && publishedRows[0].Action == NotifyCollectionChangedAction.Reset &&
+                publishedRows[0].Names.SequenceEqual(model.PartyMembers.Select(row => row.PlayerName)),
+                "Selecting another combat publishes the complete new roster in one notification");
             Program.Check(model.PartyMembers.Count == 4 && model.PartyMembers.Where(m => !m.IsTotalsRow).All(m => m._entity.LogId >= 200),
                 "Switching combats from a background caller publishes only the new players on the UI thread");
             Program.Check(model.PartyMembers.Single(m => m.IsTotalsRow).StatsSlots.Single(s => s.OverlayType == OverlayType.Damage).Value == "120,000",

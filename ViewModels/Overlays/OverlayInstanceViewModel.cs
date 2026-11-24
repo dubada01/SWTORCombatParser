@@ -3,6 +3,7 @@ using SWTORCombatParser.DataStructures;
 using SWTORCombatParser.Model.CloudRaiding;
 using SWTORCombatParser.Model.LogParsing;
 using SWTORCombatParser.Model.Overlays;
+using SWTORCombatParser.Model.Parsely;
 using SWTORCombatParser.Utilities;
 using SWTORCombatParser.ViewModels.Combat_Monitoring;
 using System;
@@ -12,6 +13,7 @@ using System.Collections.ObjectModel;
 using System.Diagnostics;
 using System.Linq;
 using System.Reactive.Linq;
+using System.Threading.Tasks;
 using Avalonia.Controls;
 using Avalonia.Media.Imaging;
 using Avalonia.Platform;
@@ -25,16 +27,15 @@ namespace SWTORCombatParser.ViewModels.Overlays
     public class OverlayInstanceViewModel : BaseOverlayViewModel
     {
         public override bool SupportsPresentation => true;
-        private object _refreshLock = new object();
+        private readonly object _refreshLock = new();
+        private LeaderboardType _leaderboardType;
+        private Combat? _displayedCombat;
+        private Task<ParselyRatings?>? _ratingsRequest;
         private double sizeScalar = 1d;
         private string metricTotal;
         public override bool ShouldBeVisible => true;
 
-        public Bitmap OverlayTypeImage
-        {
-            get => _overlayTypeImage;
-            set => this.RaiseAndSetIfChanged(ref _overlayTypeImage, value);
-        }
+        public string LeaderboardSourceName => _leaderboardType.UsesParsely() ? "Parsely" : "Orbs";
 
         public bool UsingLeaderboard
         {
@@ -77,8 +78,16 @@ namespace SWTORCombatParser.ViewModels.Overlays
                 this.RaiseAndSetIfChanged(ref metricTotal, value);
             }
         }
-        public bool HasLeaderboard => (Type == OverlayType.DPS || Type == OverlayType.EHPS || (Type == OverlayType.ShieldAbsorb && SecondaryType == OverlayType.DamageAvoided) || Type == OverlayType.HPS || Type == OverlayType.FocusDPS) && UsingLeaderboard;
-        public GridLength LeaderboardRowHeight => HasLeaderboard ? new GridLength(20) : new GridLength(0);
+        private LeaderboardEntryType? OrbsMetric => Type switch
+        {
+            OverlayType.DPS => LeaderboardEntryType.Damage,
+            OverlayType.FocusDPS => LeaderboardEntryType.FocusDPS,
+            OverlayType.HPS => LeaderboardEntryType.Healing,
+            OverlayType.EHPS => LeaderboardEntryType.EffectiveHealing,
+            OverlayType.ShieldAbsorb when SecondaryType == OverlayType.DamageAvoided => LeaderboardEntryType.Mitigation,
+            _ => null
+        };
+        public bool HasLeaderboard => UsingLeaderboard && (_leaderboardType.UsesParsely() ? ParselyRatings.Supports(Type) : OrbsMetric.HasValue);
         public GridLength TotalRowHeight => new GridLength(20);
         public double TotalFontSize => Math.Max(9, 12 * SizeScalar);
         public bool AddSecondaryToValue { get; set; } = false;
@@ -100,6 +109,11 @@ namespace SWTORCombatParser.ViewModels.Overlays
             Leaderboards.LeaderboardTypeChanged -= UpdateLeaderboardType;
             MetricColorLoader.OnOverlayTypeColorUpdated -= UpdateColor;
             _updateSub.Dispose();
+            lock (_refreshLock)
+            {
+                _displayedCombat = null;
+                _ratingsRequest = null;
+            }
         }
         public OverlayInstanceViewModel(OverlayType type) : base(type.ToString())
         {
@@ -166,62 +180,58 @@ namespace SWTORCombatParser.ViewModels.Overlays
         }
         private IDisposable _updateSub;
         private bool _usingLeaderboard;
-        private Bitmap _overlayTypeImage = new Bitmap(AssetLoader.Open(new Uri("avares://Orbs/resources/SwtorLogo_opaque.png")));
         private ObservableCollection<OverlayMetricInfo> _metricBars = new ObservableCollection<OverlayMetricInfo>();
         private OverlayType _type;
 
         private void UpdateLeaderboardType(LeaderboardType obj)
         {
-            if (obj == LeaderboardType.Off)
+            lock (_refreshLock)
             {
-                UsingLeaderboard = false;
+                _leaderboardType = obj;
+                UsingLeaderboard = obj != LeaderboardType.Off;
+                this.RaisePropertyChanged(nameof(LeaderboardSourceName));
+                this.RaisePropertyChanged(nameof(HasLeaderboard));
+                _ratingsRequest = null;
+                ClearLeaderboardValues();
+                if (_displayedCombat != null) RefreshParselyRatings(_displayedCombat);
             }
-            else
+        }
+
+        private void ClearLeaderboardValues()
+        {
+            foreach (var bar in _metricBarsDict.Values)
             {
-                UsingLeaderboard = true;
+                bar.LeaderboardRank = "";
+                bar.RankIsPersonalRecord = false;
             }
-            if (obj == LeaderboardType.AllDiciplines)
-                OverlayTypeImage = new Bitmap(AssetLoader.Open(new Uri("avares://Orbs/resources/SwtorLogo_opaque.png")));
-            else
-            {
-                OverlayTypeImage = new Bitmap(AssetLoader.Open(new Uri("avares://Orbs/resources/LocalPlayerIcon.png")));
-            }
+            RemoveTopBar();
+        }
+
+        private void RemoveTopBar()
+        {
+            var removed = false;
+            foreach (var key in _metricBarsDict.Keys.Where(key => key.Item2))
+                removed |= _metricBarsDict.TryRemove(key, out _);
+            if (removed) OrderMetricBars();
         }
 
         private void UpdateTopEntries(Dictionary<LeaderboardEntryType, (string, double)> obj)
         {
-            if (obj.Count == 0)
+            lock (_refreshLock)
             {
-                OrderMetricBars();
-                return;
+                if (_leaderboardType.UsesParsely() || !UsingLeaderboard) return;
+                if (OrbsMetric is { } metric && obj.TryGetValue(metric, out var top) && top.Item1 != null)
+                    AddLeaderboardBar(top.Item1, top.Item2);
+                else RemoveTopBar();
             }
-            UpdateLeaderboardValues(obj);
         }
 
         private void UpdateStandings(Dictionary<Entity, ConcurrentDictionary<LeaderboardEntryType, (double, bool)>> obj)
         {
-            AddLeaderboardStandings(obj);
-        }
-
-        private void UpdateLeaderboardValues(Dictionary<LeaderboardEntryType, (string, double)> obj)
-        {
-            lock (Leaderboards._updateLock)
+            lock (_refreshLock)
             {
-                var damageLeaderboardValues = obj.FirstOrDefault(kvp => kvp.Key == LeaderboardEntryType.Damage);
-                var focusDamageValues = obj.FirstOrDefault(kvp => kvp.Key == LeaderboardEntryType.FocusDPS);
-                var healingValues = obj.FirstOrDefault(kvp => kvp.Key == LeaderboardEntryType.Healing);
-                var effectiveHealingValues = obj.FirstOrDefault(kvp => kvp.Key == LeaderboardEntryType.EffectiveHealing);
-                var mitigationValues = obj.FirstOrDefault(kvp => kvp.Key == LeaderboardEntryType.Mitigation);
-                if (Type == OverlayType.DPS && damageLeaderboardValues.Value.Item1 != null)
-                    AddLeaderboardBar(damageLeaderboardValues.Value.Item1, damageLeaderboardValues.Value.Item2);
-                if (Type == OverlayType.FocusDPS && focusDamageValues.Value.Item1 != null)
-                    AddLeaderboardBar(focusDamageValues.Value.Item1, focusDamageValues.Value.Item2);
-                if (Type == OverlayType.EHPS && effectiveHealingValues.Value.Item1 != null)
-                    AddLeaderboardBar(effectiveHealingValues.Value.Item1, effectiveHealingValues.Value.Item2);
-                if (Type == OverlayType.HPS && healingValues.Value.Item1 != null)
-                    AddLeaderboardBar(healingValues.Value.Item1, healingValues.Value.Item2);
-                if (Type == OverlayType.ShieldAbsorb && SecondaryType == OverlayType.DamageAvoided && mitigationValues.Value.Item1 != null)
-                    AddLeaderboardBar(mitigationValues.Value.Item1, mitigationValues.Value.Item2);
+                if (_leaderboardType.UsesParsely() || !UsingLeaderboard) return;
+                AddLeaderboardStandings(obj);
             }
         }
 
@@ -232,17 +242,19 @@ namespace SWTORCombatParser.ViewModels.Overlays
 
         public void Reset()
         {
-            ResetMetrics();
+            lock (_refreshLock)
+            {
+                _displayedCombat = null;
+                _ratingsRequest = null;
+                ResetMetrics();
+                MetricBars = new();
+            }
         }
         public void Refresh(Combat comb)
         {
             if (comb == null)
                 return;
-            lock (_refreshLock)
-            {
-                ResetMetrics();
-                UpdateMetrics(comb);
-            }
+            DisplayFinalMetrics(comb);
             Leaderboards.UpdateOverlaysWithNewLeaderboard(comb, false);
         }
         public void LockOverlays()
@@ -255,13 +267,10 @@ namespace SWTORCombatParser.ViewModels.Overlays
         }
         private void AddLeaderboardBar(string characterName, double value)
         {
-            if (_metricBarsDict.Any(mb => mb.Key.Item2 && mb.Value.Value == value))
+            if (_metricBarsDict.TryGetValue((characterName, true), out var existing) && existing.Value == value)
                 return;
-            if (_metricBarsDict.Any(mb => mb.Key.Item2 && mb.Value.Value != value))
-            {
-                var staleTop = _metricBarsDict.FirstOrDefault(mb => mb.Key.Item2 && mb.Value.Value != value);
-                _metricBarsDict.TryRemove(staleTop);
-            }
+            foreach (var key in _metricBarsDict.Keys.Where(key => key.Item2))
+                _metricBarsDict.TryRemove(key, out _);
             var metricbar = new OverlayMetricInfo
             {
                 Type = Type,
@@ -277,39 +286,27 @@ namespace SWTORCombatParser.ViewModels.Overlays
         }
         private void AddLeaderboardStanding(OverlayMetricInfo metricToUpdate, ConcurrentDictionary<LeaderboardEntryType, (double, bool)> standings)
         {
-            (double, bool) leaderboardRanking = (double.NaN, false);
-            if (Type == OverlayType.DPS && standings.ContainsKey(LeaderboardEntryType.Damage))
-            {
-                leaderboardRanking = standings[LeaderboardEntryType.Damage];
-            }
-            if (Type == OverlayType.FocusDPS && standings.ContainsKey(LeaderboardEntryType.FocusDPS))
-            {
-                leaderboardRanking = standings[LeaderboardEntryType.FocusDPS];
-
-            }
-            if (Type == OverlayType.EHPS && standings.ContainsKey(LeaderboardEntryType.EffectiveHealing))
-            {
-                leaderboardRanking = standings[LeaderboardEntryType.EffectiveHealing];
-            }
-            if (Type == OverlayType.HPS && standings.ContainsKey(LeaderboardEntryType.Healing))
-            {
-                leaderboardRanking = standings[LeaderboardEntryType.Healing];
-            }
-            if (Type == OverlayType.ShieldAbsorb && SecondaryType == OverlayType.DamageAvoided && standings.ContainsKey(LeaderboardEntryType.Mitigation))
-            {
-                leaderboardRanking = standings[LeaderboardEntryType.Mitigation];
-            }
+            var leaderboardRanking = OrbsMetric is { } metric && standings.TryGetValue(metric, out var rank) ? rank : (double.NaN, false);
             metricToUpdate.LeaderboardRank = double.IsNaN(leaderboardRanking.Item1) ? "" : leaderboardRanking.Item1.ToString();
             metricToUpdate.RankIsPersonalRecord = leaderboardRanking.Item2;
         }
         private void DisplayFinalMetrics(Combat combat)
-        {
-            ResetMetrics();
-            UpdateMetrics(combat);
-        }
-        private void UpdateMetrics(Combat combat)
-        {
+            => UpdateMetrics(combat, reset: true);
 
+        private void UpdateMetrics(Combat combat) => UpdateMetrics(combat, reset: false);
+
+        private void UpdateMetrics(Combat combat, bool reset)
+        {
+            lock (_refreshLock)
+            {
+                if (reset) ResetMetrics();
+                _displayedCombat = combat;
+                UpdateMetricBars(combat);
+                RefreshParselyRatings(combat);
+            }
+        }
+        private void UpdateMetricBars(Combat combat)
+        {
             RefreshBarViews(combat);
             double sum = _metricBarsDict.Where(b => !b.Key.Item2).Sum(b => b.Value.Value);
             if (CreatedType == OverlayType.DPS || CreatedType == OverlayType.EHPS || CreatedType == OverlayType.Mitigation)
@@ -319,12 +316,63 @@ namespace SWTORCombatParser.ViewModels.Overlays
 
             MetricTotal = sum.ToString("N0");
         }
+
+        private void RefreshParselyRatings(Combat combat)
+        {
+            if (!_leaderboardType.UsesParsely() || !HasLeaderboard) return;
+            var encounter = ParselyEncounter.FromCombat(combat);
+            var request = encounter == null ? null : ParselyRatingsClient.Shared.GetAsync(encounter);
+            if (_ratingsRequest != request)
+            {
+                _ratingsRequest = request;
+                if (request?.IsCompletedSuccessfully != true) ClearLeaderboardValues();
+                if (request != null && !request.IsCompletedSuccessfully)
+                {
+                    _ = ApplyRatingsWhenReady(request);
+                    return;
+                }
+            }
+            if (request?.IsCompletedSuccessfully == true) ApplyParselyRatings(request.Result, combat);
+        }
+
+        private async Task ApplyRatingsWhenReady(Task<ParselyRatings?> request)
+        {
+            var ratings = await request.ConfigureAwait(false);
+            await Dispatcher.UIThread.InvokeAsync(() =>
+            {
+                lock (_refreshLock)
+                {
+                    if (_ratingsRequest == request && _displayedCombat != null)
+                        ApplyParselyRatings(ratings, _displayedCombat);
+                }
+            });
+        }
+
+        private void ApplyParselyRatings(ParselyRatings? ratings, Combat combat)
+        {
+            string? Group(Entity? player)
+            {
+                if (_leaderboardType == LeaderboardType.ParselyAllDisciplines) return "all";
+                if (player == null) return null;
+                return combat.CharacterClases.GetValueOrDefault(player)?.Discipline ??
+                    CombatLogStateBuilder.CurrentState.GetCharacterClassAtTime(player, combat.StartTime)?.Discipline;
+            }
+
+            foreach (var (key, bar) in _metricBarsDict)
+            {
+                if (key.Item2) continue;
+                var thresholds = bar.Player.IsCharacter ? ratings?.For(Type, Group(bar.Player)) : null;
+                bar.LeaderboardRank = thresholds?.Rank(bar.TrueValue)?.ToString() ?? "";
+            }
+            var topGroup = Group(combat.LocalPlayer);
+            var top = ratings?.For(Type, topGroup);
+            if (top == null) RemoveTopBar();
+            else AddLeaderboardBar(topGroup == "all" ? "Parsely 100th" : $"Parsely 100th · {topGroup}", top.Top);
+        }
         private void RefreshBarViews(Combat combatToDisplay)
         {
             OverlayMetricInfo metricToUpdate;
             
-            if (combatToDisplay.CharacterParticipants.Count == 0)
-                return;
             foreach (var participant in combatToDisplay.CharacterParticipants.Values)
             {
                 var swtorClass =
@@ -353,30 +401,21 @@ namespace SWTORCombatParser.ViewModels.Overlays
         }
         private void OrderMetricBars()
         {
-            if (!_metricBarsDict.Any())
+            var bars = _metricBarsDict.Values;
+            if (bars.Count == 0)
+            {
+                if (MetricBars.Count > 0) MetricBars = new();
                 return;
+            }
             try
             {
-                var maxValue = _metricBarsDict.MaxBy(m => m.Value.OrderingValue).Value.OrderingValue;
-                foreach (var metric in _metricBarsDict)
-                {
-                    if (metric.Value.OrderingValue == 0 || double.IsInfinity(metric.Value.OrderingValue) || double.IsNaN(metric.Value.OrderingValue))
-                        metric.Value.RelativeLength = 0;
-                    else
-                        metric.Value.RelativeLength = maxValue == 0 ? 0 : (metric.Value.OrderingValue / maxValue);
-                }
+                var maxValue = bars.Max(bar => bar.OrderingValue);
+                foreach (var bar in bars)
+                    bar.RelativeLength = maxValue > 0 ? bar.OrderingValue / maxValue : 0;
 
-                var listOfBars = new List<OverlayMetricInfo>();
-                var keys = _metricBarsDict.Keys.ToList();
-                for (var i = 0; i < keys.Count; i++)
-                {
-                    OverlayMetricInfo bar;
-                    var worked = _metricBarsDict.TryGetValue(keys[i], out bar);
-                    if (worked)
-                        listOfBars.Add(bar);
-                }
-
-                MetricBars = new ObservableCollection<OverlayMetricInfo>(listOfBars.OrderByDescending(mb => mb.TrueValue));
+                MetricBars = new ObservableCollection<OverlayMetricInfo>(bars
+                    .OrderByDescending(bar => _leaderboardType.UsesParsely() && bar.IsLeaderboardValue)
+                    .ThenByDescending(bar => bar.TrueValue));
             }
             catch (Exception ex)
             {

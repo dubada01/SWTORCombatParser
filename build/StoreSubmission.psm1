@@ -38,7 +38,7 @@ function Get-OrbsStorePackageInfo {
 
 function New-OrbsSubmissionData {
     param([hashtable]$Submission, [ValidateSet('Flight','Production')][string]$Target,
-        [string]$FileName, [ValidateSet('Immediate','Manual')][string]$PublishMode)
+        [string]$FileName, [ValidateSet('Immediate','Manual')][string]$PublishMode, [string]$ReleaseNotes)
     # Deep-copy the published submission. Preserve listings, prices, permissions,
     # rollout options and older packages, including architectures we do not build.
     $updated = $Submission | ConvertTo-Json -Depth 100 | ConvertFrom-Json -AsHashtable
@@ -53,6 +53,11 @@ function New-OrbsSubmissionData {
     })
     $updated.targetPublishMode = $PublishMode
     $updated.targetPublishDate = '1601-01-01T00:00:00Z'
+    if ($ReleaseNotes) {
+        $listing = $updated.listings.'en-us'.baseListing
+        if (!$listing) { throw 'The production submission has no en-US Store listing.' }
+        $listing.releaseNotes = $ReleaseNotes
+    }
     return $updated
 }
 
@@ -141,7 +146,7 @@ function Invoke-OrbsStoreRelease {
     param(
         [ValidateSet('Plan','Submit','Status')][string]$Action = 'Plan',
         [ValidateSet('Flight','Production')][string]$Target = 'Flight',
-        [string]$PackagePath, [string]$FlightId, [string]$SubmissionId,
+        [string]$PackagePath, [string]$FlightId, [string]$SubmissionId, [string]$ReleaseNotesFile,
         [ValidateSet('Immediate','Manual')][string]$PublishMode
     )
     if (!$PublishMode) { $PublishMode = if ($Target -eq 'Flight') { 'Immediate' } else { 'Manual' } }
@@ -150,13 +155,20 @@ function Invoke-OrbsStoreRelease {
     if ($Action -ne 'Plan' -and $Target -eq 'Flight' -and !$FlightId) { throw 'Choose the existing flight using -FlightId.' }
     if ($Action -eq 'Status' -and $SubmissionId -notmatch '^\d+$') { throw 'Status requires the numeric -SubmissionId returned by Submit.' }
     if ($Action -eq 'Submit' -and $SubmissionId -and ($Target -ne 'Flight' -or $SubmissionId -notmatch '^\d+$')) { throw 'Resuming a draft requires a numeric flight SubmissionId.' }
+    $releaseNotes = $null
+    if ($ReleaseNotesFile) {
+        if ($Target -ne 'Production' -or $Action -eq 'Status') { throw 'Release notes apply only to a production plan or submission.' }
+        $releaseNotes = (Get-Content -LiteralPath $ReleaseNotesFile -Raw -Encoding UTF8).Trim()
+        if (!$releaseNotes) { throw 'The Store release notes file is empty.' }
+    }
     if ($Action -ne 'Status') {
         if (!$PackagePath) { throw 'Provide the Store .appxupload using -PackagePath.' }
         $package = Get-OrbsStorePackageInfo -PackagePath $PackagePath
     }
     if ($Action -eq 'Plan') {
         return [pscustomobject]@{ Action='Plan'; Target=$Target; FlightId=$FlightId; PublishMode=$PublishMode
-            AppId=$script:AppId; Version=$package.Version; SHA256=$package.SHA256; PackagePath=$package.PackagePath; NetworkCalls=0 }
+            AppId=$script:AppId; Version=$package.Version; SHA256=$package.SHA256; PackagePath=$package.PackagePath
+            ReleaseNotes=$releaseNotes; NetworkCalls=0 }
     }
     $token = Get-OrbsStoreToken
     $appPath = "applications/$script:AppId"
@@ -197,7 +209,7 @@ function Invoke-OrbsStoreRelease {
     $newId = [string]$submission.id
     if ($newId -notmatch '^\d+$') { throw 'The API did not return a valid submission ID. Inspect Partner Center before retrying.' }
     try {
-        $updated = New-OrbsSubmissionData -Submission $submission -Target $Target -FileName $package.FileName -PublishMode $PublishMode
+        $updated = New-OrbsSubmissionData -Submission $submission -Target $Target -FileName $package.FileName -PublishMode $PublishMode -ReleaseNotes $releaseNotes
         Invoke-OrbsStoreRequest -Method Put -Path "$targetPath/submissions/$newId" -Token $token -Body $updated | Out-Null
         Send-OrbsStoreUpload -UploadUrl $submission.fileUploadUrl -PackagePath $package.PackagePath
         Invoke-OrbsStoreRequest -Method Post -Path "$targetPath/submissions/$newId/commit" -Token $token | Out-Null

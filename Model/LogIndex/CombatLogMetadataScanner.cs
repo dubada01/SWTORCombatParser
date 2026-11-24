@@ -6,20 +6,21 @@ using System.Linq;
 using System.Text;
 using System.Threading;
 using Newtonsoft.Json;
+using SWTORCombatParser.DataStructures;
 using SWTORCombatParser.DataStructures.EncounterInfo;
+using SWTORCombatParser.Model.CombatParsing;
+using SWTORCombatParser.Model.LogParsing;
 
 namespace SWTORCombatParser.Model.LogIndex;
 
 /// <summary>A lightweight, isolated reader of area, player, and combat boundaries; no live parser state or event publication.</summary>
 internal sealed class CombatLogMetadataScanner
 {
-    private const string EnterCombat = "836045448945489";
-    private const string ExitCombat = "836045448945490";
-    private const string Death = "836045448945493";
-    private const string Damage = "836045448945501";
-    private const string AreaEntered = "836045448953664";
+    internal const int ScanVersion = 1;
     private readonly Dictionary<ulong, Area> _areas = new();
-    private readonly Dictionary<long, Boss> _worldBosses = new();
+    private readonly Dictionary<string, Area> _areasByName = new(StringComparer.OrdinalIgnoreCase);
+    private readonly Dictionary<long, string> _worldBosses = new();
+    private readonly EncounterInfo _openWorld;
 
     public CombatLogMetadataScanner(string metadataDirectory)
     {
@@ -29,7 +30,13 @@ internal sealed class CombatLogMetadataScanner
         var worldFile = Path.Combine(metadataDirectory, "OpenWorldBosses.json");
         if (File.Exists(worldFile))
             foreach (var boss in JsonConvert.DeserializeObject<List<OpenWorldBoss>>(File.ReadAllText(worldFile)) ?? new())
-                _worldBosses[boss.BossId] = new Boss(boss.BossName, new() { boss.BossId }, new() { boss.BossId }, new(), 0);
+                _worldBosses[boss.BossId] = boss.BossName;
+        _openWorld = new EncounterInfo
+        {
+            Name = "Open World",
+            EncounterType = EncounterType.OpenWorld,
+            BossInfos = new() { new BossInfo { EncounterName = "Open World", TargetIds = _worldBosses.Keys.ToList() } }
+        };
     }
 
     private void ReadAreas(string path, string activity)
@@ -38,7 +45,12 @@ internal sealed class CombatLogMetadataScanner
         var encounters = JsonConvert.DeserializeObject<List<EncounterInfo>>(File.ReadAllText(path)) ?? new();
         LogIdFactory.AddIdsToEncounters(encounters);
         foreach (var encounter in encounters)
-            _areas[encounter.LogId] = new Area(encounter.Name, activity, encounter);
+        {
+            var area = new Area(encounter.Name, activity, encounter);
+            if (encounter.LogId != 0) _areas[encounter.LogId] = area;
+            _areasByName.TryAdd(encounter.LogName ?? encounter.Name, area);
+            _areasByName.TryAdd(encounter.Name, area);
+        }
     }
 
     public IndexedCombatLog Scan(FileInfo file, CancellationToken cancellationToken)
@@ -46,20 +58,24 @@ internal sealed class CombatLogMetadataScanner
         var length = file.Length;
         var result = new IndexedCombatLog
         {
-            FilePath = file.FullName, FileName = file.Name, FileSize = length, LastWriteTimeUtc = file.LastWriteTimeUtc
+            FilePath = file.FullName, FileName = file.Name, FileSize = length, LastWriteTimeUtc = file.LastWriteTimeUtc,
+            ScanVersion = ScanVersion
         };
         var fileStart = FileStart(file);
         var date = fileStart.Date;
         DateTime? lastTime = null;
         string localPlayer = "";
         var players = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var entities = new Dictionary<Actor, Entity>();
+        var emptyEntity = new Entity();
+        var state = new LogState();
+        var detector = new CombatDetector(state);
+        var record = new ParsedLogEntry { SourceInfo = new(), TargetInfo = new(), Effect = new() };
         var area = new Area("Open World", "Other", null);
         string difficulty = "";
         int groupSize = 0;
-        Combat? combat = null;
-        DateTime? exitedAt = null;
-        var byId = new Dictionary<long, Boss>(_worldBosses);
-        var byName = new Dictionary<string, Boss>(StringComparer.OrdinalIgnoreCase);
+        Fight? combat = null;
+        detector.AlertExitCombatTimedOut += (_, _) => FinishCombat();
         Encoding.RegisterProvider(CodePagesEncodingProvider.Instance);
         using var fileStream = new FileStream(file.FullName, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete, 65536, FileOptions.SequentialScan);
         using var bounded = new BoundedReadStream(fileStream, length);
@@ -92,27 +108,19 @@ internal sealed class CombatLogMetadataScanner
             var ability = NextField(ref remaining);
             var effect = NextField(ref remaining);
             if (effect.IsEmpty) continue; // Ignore a partial trailing record from a currently written log.
+            var separator = effect.IndexOf(':');
+            var type = separator >= 0 ? ReadEffectType(effect[..separator]) : EffectType.Unknown;
+            var effectId = separator >= 0 ? FirstId(effect[(separator + 1)..]) : 0;
+            if (type == EffectType.Event && (effectId == _7_0LogParsing.TargetSetId || effectId == _7_0LogParsing.TargetClearedId))
+                type = EffectType.TargetChanged;
             if (source.IsPlayer) players.Add(source.Name);
             if (target.IsPlayer) players.Add(target.Name);
 
-            if (combat != null && exitedAt.HasValue && timestamp - exitedAt.Value > TimeSpan.FromSeconds(3))
+            if (type == EffectType.AreaEntered)
             {
-                CompleteCombat(result, combat, exitedAt.Value, false);
-                combat = null;
-                exitedAt = null;
-            }
-
-            if (effect.Contains(AreaEntered, StringComparison.Ordinal))
-            {
-                if (combat != null)
-                {
-                    CompleteCombat(result, combat, exitedAt ?? timestamp, false);
-                    combat = null;
-                    exitedAt = null;
-                }
                 if (source.IsPlayer) localPlayer = source.Name;
-                ReadArea(effect, out var areaId, out var areaName, out var difficultyId);
-                area = _areas.TryGetValue(areaId, out var known) ? known : new Area(areaName, "Other", null);
+                ReadArea(effect[(separator + 1)..], out var areaId, out var areaName, out var difficultyId);
+                area = _areas.GetValueOrDefault(areaId) ?? _areasByName.GetValueOrDefault(areaName) ?? new Area(areaName, "Other", null);
                 difficulty = EncounterLoader.GetLeaderboardFriendlyDifficulty(difficultyId);
                 groupSize = difficultyId switch
                 {
@@ -121,120 +129,87 @@ internal sealed class CombatLogMetadataScanner
                     836045448953657 or 836045448953658 or 836045448953659 => 4,
                     _ => 0
                 };
-                BuildBossLookup(area, difficulty, groupSize, out byId, out byName);
-                continue;
+                var encounter = area.Metadata == null ? _openWorld : EncounterInfo.GetCopy(area.Metadata);
+                if (groupSize > 0 && area.Metadata != null && !encounter.IsPvpEncounter)
+                {
+                    encounter.Difficutly = difficulty;
+                    encounter.NumberOfPlayer = groupSize.ToString(CultureInfo.InvariantCulture);
+                }
+                if (groupSize > 0 || encounter.IsPvpEncounter || encounter.IsOpenWorld)
+                {
+                    state.EncounterEnteredInfo[timestamp] = encounter;
+                    state.CacheEncounterEnterList();
+                }
             }
 
-            bool localEvent = source.IsPlayer && (localPlayer.Length == 0 || source.Name.Equals(localPlayer, StringComparison.OrdinalIgnoreCase));
-            if (localEvent && effect.Contains(EnterCombat, StringComparison.Ordinal))
+            if (effectId == _7_0LogParsing.EnterCombatId || effectId == _7_0LogParsing.ExitCombatId)
             {
-                if (localPlayer.Length == 0) localPlayer = source.Name;
-                if (combat != null && exitedAt.HasValue)
-                {
-                    CompleteCombat(result, combat, exitedAt.Value, false);
-                    combat = null;
-                }
-                combat ??= new Combat(timestamp, area, difficulty, groupSize);
-                exitedAt = null;
+                if (source.IsPlayer && localPlayer.Length == 0) localPlayer = source.Name;
+                if (!source.IsPlayer || !source.Name.Equals(localPlayer, StringComparison.OrdinalIgnoreCase)) effectId = 0;
             }
-            if (combat == null) continue;
-            if (source.IsPlayer) combat.Players.Add(source.Name);
-            if (target.IsPlayer) combat.Players.Add(target.Name);
-            bool isDamage = effect.Contains(Damage, StringComparison.Ordinal);
-            bool isDeath = effect.Contains(Death, StringComparison.Ordinal);
-            if (isDamage || isDeath)
+            record.TimeStamp = timestamp;
+            record.SourceInfo.Entity = EntityFor(source);
+            record.TargetInfo.Entity = EntityFor(target);
+            if (source.IsPlayer) record.Source.IsLocalPlayer = source.Name.Equals(localPlayer, StringComparison.OrdinalIgnoreCase);
+            record.AbilityId = FirstId(ability);
+            record.Effect.EffectType = type;
+            record.Effect.EffectId = effectId;
+
+            CombatLogStateBuilder.UpdatePlayerDeathState(state, record);
+            if (type == EffectType.DisciplineChanged)
+                CombatLogStateBuilder.UpdatePlayerClassState(state, record, realTime: false);
+            if (type == EffectType.TargetChanged && source.IsPlayer)
             {
-                NoteBoss(combat, source, byId, byName, false);
-                NoteBoss(combat, target, byId, byName, isDeath);
+                CombatLogStateBuilder.UpdatePlayerTargets(state, record);
+                // Target history retains its EntityInfo after the reusable record advances.
+                if (effectId == _7_0LogParsing.TargetSetId) record.TargetInfo = new EntityInfo { Entity = record.Target };
             }
-            // Some encounters signal victory through an ability instead of an NPC death.
-            var abilityId = FirstId(ability);
-            foreach (var attempt in combat.Bosses.Values)
-                if (attempt.Boss.KillAbility != 0 && abilityId == attempt.Boss.KillAbility) attempt.AbilityVictory = true;
-            if (localEvent && effect.Contains(ExitCombat, StringComparison.Ordinal)) exitedAt = timestamp;
+            if (combat == null && effectId != _7_0LogParsing.EnterCombatId) continue;
+            var transition = detector.CheckForCombatState(record);
+            if (transition is CombatState.ExitedCombat or CombatState.ExitedByEntering)
+            {
+                combat?.Observe(record);
+                FinishCombat();
+            }
+            if (transition is CombatState.EnteredCombat or CombatState.ExitedByEntering)
+                combat = new Fight(timestamp, area, difficulty, groupSize, state.GetEncounterActiveAtTime(timestamp), _worldBosses);
+            if (detector.InCombat) combat?.Observe(record);
         }
         cancellationToken.ThrowIfCancellationRequested();
         result.EndTime = lastTime ?? date;
         if (!lastTime.HasValue) result.StartTime = date;
-        if (combat != null) CompleteCombat(result, combat, exitedAt ?? result.EndTime, !exitedAt.HasValue);
+        FinishCombat(inProgress: !detector.HasPendingExit);
         result.Players = players.OrderBy(p => p, StringComparer.OrdinalIgnoreCase).ToList();
         return result;
-    }
 
-    private void BuildBossLookup(Area area, string difficulty, int groupSize, out Dictionary<long, Boss> ids,
-        out Dictionary<string, Boss> names)
-    {
-        ids = new Dictionary<long, Boss>(_worldBosses);
-        names = new Dictionary<string, Boss>(StringComparer.OrdinalIgnoreCase);
-        if (area.Metadata == null) return;
-        var metadata = area.Metadata;
-        foreach (var rawName in metadata.BossNames.Concat(metadata.BossIds.Keys).Distinct())
+        void FinishCombat(bool inProgress = false)
         {
-            var parts = rawName.Split("~?~", StringSplitOptions.None);
-            var name = parts[0];
-            var aliases = (parts.Length > 1 ? parts[1].Split('|') : new[] { name }).ToHashSet(StringComparer.OrdinalIgnoreCase);
-            var targetIds = new HashSet<long>();
-            var requiredIds = new HashSet<long>();
-            ulong killAbility = 0;
-            string mode = difficulty + " " + groupSize;
-            if (metadata.BossIds.TryGetValue(name, out var modes))
-            {
-                foreach (var id in modes.Values.SelectMany(v => v)) targetIds.Add(id);
-                if (!modes.ContainsKey(mode) && groupSize == 4 && difficulty == "Story") mode = "Veteran 4";
-                if (modes.ContainsKey("All")) mode = "All";
-                var required = metadata.RequiredIdsForKill.TryGetValue(name, out var requiredModes) ? requiredModes : modes;
-                if (required.TryGetValue(mode, out var needed)) requiredIds.UnionWith(needed);
-                if (metadata.RequiredAbilitiesForKill?.TryGetValue(name, out var abilities) == true)
-                    abilities.TryGetValue(mode, out killAbility);
-            }
-            var boss = new Boss(name, targetIds, requiredIds, aliases, killAbility);
-            foreach (var id in targetIds) ids[id] = boss;
-            foreach (var alias in aliases) names[alias] = boss;
+            if (combat == null) return;
+            result.Encounters.Add(combat.Summarize(inProgress));
+            combat = null;
+        }
+
+        Entity EntityFor(Actor actor)
+        {
+            if (actor.Name.Length == 0) return emptyEntity;
+            var key = actor.IsPlayer && actor.Id != 0 ? actor with { Name = "" } : actor;
+            if (entities.TryGetValue(key, out var entity)) return entity;
+            var id = actor.Id == 0 ? -1L - entities.Count : actor.Id;
+            entity = new Entity { Name = actor.Name, Id = id, LogId = id, IsCharacter = actor.IsPlayer };
+            entities.Add(key, entity);
+            return entity;
         }
     }
 
-    private static void NoteBoss(Combat combat, Actor actor, Dictionary<long, Boss> ids, Dictionary<string, Boss> names, bool dead)
+    private static EffectType ReadEffectType(ReadOnlySpan<char> field)
     {
-        if (actor.IsPlayer || actor.Name.Length == 0) return;
-        if (!ids.TryGetValue(actor.Id, out var boss) && !names.TryGetValue(actor.Name, out boss)) return;
-        if (!combat.Bosses.TryGetValue(boss.Name, out var attempt))
-        {
-            attempt = new Attempt(boss);
-            combat.Bosses.Add(boss.Name, attempt);
-        }
-        if (dead)
-        {
-            attempt.DeadIds.Add(actor.Id);
-            attempt.DeadNames.Add(actor.Name);
-        }
+        int open = field.IndexOf('{');
+        int close = field.IndexOf('}');
+        return open >= 0 && close > open ? _7_0LogParsing.GetEffectTypeById(field[(open + 1)..close].Trim()) : EffectType.Unknown;
     }
 
-    private static void CompleteCombat(IndexedCombatLog log, Combat combat, DateTime end, bool inProgress)
+    private static void ReadArea(ReadOnlySpan<char> location, out ulong id, out string name, out ulong difficulty)
     {
-        var names = combat.Players.OrderBy(p => p, StringComparer.OrdinalIgnoreCase).ToList();
-        if (combat.Bosses.Count == 0)
-            log.Encounters.Add(Entry("", inProgress ? "In progress" : "Combat"));
-        else
-            foreach (var attempt in combat.Bosses.Values)
-            {
-                bool killed = attempt.AbilityVictory ||
-                    (attempt.Boss.RequiredIds.Count > 0 && attempt.Boss.RequiredIds.IsSubsetOf(attempt.DeadIds)) ||
-                    (attempt.Boss.Ids.Count == 0 && attempt.Boss.Aliases.Count > 0 && attempt.Boss.Aliases.IsSubsetOf(attempt.DeadNames));
-                log.Encounters.Add(Entry(attempt.Boss.Name, killed ? "Kill" : inProgress ? "In progress" : "Attempt"));
-            }
-        IndexedEncounter Entry(string boss, string outcome) => new()
-        {
-            StartTime = combat.Start, EndTime = end < combat.Start ? combat.Start : end,
-            EncounterName = combat.Area.Name, ActivityType = combat.Area.Activity,
-            BossName = boss, Difficulty = combat.Difficulty, PlayerCount = combat.GroupSize,
-            Players = names, Outcome = outcome
-        };
-    }
-
-    private static void ReadArea(ReadOnlySpan<char> effect, out ulong id, out string name, out ulong difficulty)
-    {
-        int separator = effect.IndexOf(':');
-        var location = separator >= 0 ? effect[(separator + 1)..].Trim() : ReadOnlySpan<char>.Empty;
         int brace = location.IndexOf('{');
         name = brace >= 0 ? location[..brace].Trim().ToString() : "Open World";
         id = FirstId(location);
@@ -282,22 +257,48 @@ internal sealed class CombatLogMetadataScanner
     }
 
     private sealed record Area(string Name, string Activity, EncounterInfo? Metadata);
-    private sealed record Boss(string Name, HashSet<long> Ids, HashSet<long> RequiredIds, HashSet<string> Aliases, ulong KillAbility);
-    private sealed class Attempt(Boss boss)
+    private sealed class Fight(DateTime start, Area area, string difficulty, int groupSize, EncounterInfo encounter,
+        IReadOnlyDictionary<long, string> worldBosses)
     {
-        public Boss Boss { get; } = boss;
-        public HashSet<long> DeadIds { get; } = new();
-        public HashSet<string> DeadNames { get; } = new(StringComparer.OrdinalIgnoreCase);
-        public bool AbilityVictory { get; set; }
-    }
-    private sealed class Combat(DateTime start, Area area, string difficulty, int groupSize)
-    {
-        public DateTime Start { get; } = start;
-        public Area Area { get; } = area;
-        public string Difficulty { get; } = difficulty;
-        public int GroupSize { get; } = groupSize;
-        public HashSet<string> Players { get; } = new(StringComparer.OrdinalIgnoreCase);
-        public Dictionary<string, Attempt> Bosses { get; } = new(StringComparer.OrdinalIgnoreCase);
+        private readonly HashSet<string> _players = new(StringComparer.OrdinalIgnoreCase);
+        private readonly HashSet<long> _knownTargets = encounter.BossInfos.SelectMany(boss => boss.TargetIds).ToHashSet();
+        private readonly HashSet<ulong> _killAbilities = encounter.BossInfos.Select(boss => boss.AbilityRequiredForKill).Where(id => id != 0).ToHashSet();
+        private readonly HashSet<long> _seenTargets = new();
+        private readonly HashSet<long> _deadTargets = new();
+        private readonly HashSet<ulong> _seenAbilities = new();
+        private string? _worldBoss;
+        private DateTime _end = start;
+
+        public void Observe(ParsedLogEntry record)
+        {
+            if (record.TimeStamp > _end) _end = record.TimeStamp;
+            var source = record.Source;
+            var target = record.Target;
+            if (source.IsCharacter) _players.Add(source.Name);
+            if (target.IsCharacter) _players.Add(target.Name);
+            if (record.Effect.EffectId == _7_0LogParsing.DeathCombatId) _deadTargets.Add(target.LogId);
+            if (_killAbilities.Contains(record.AbilityId)) _seenAbilities.Add(record.AbilityId);
+
+            if (!CombatIdentifier.IsBossEvidence(record)) return;
+            if (encounter.IsOpenWorld)
+                _worldBoss ??= worldBosses.GetValueOrDefault(target.LogId);
+            CombatIdentifier.ObserveBossTargets(record, _knownTargets, _seenTargets);
+        }
+
+        public IndexedEncounter Summarize(bool inProgress)
+        {
+            var boss = CombatIdentifier.FindBoss(encounter, _seenTargets);
+            var name = encounter.IsOpenWorld ? _worldBoss : boss?.EncounterName;
+            var killed = boss != null && (boss.HasRequiredDeaths(_deadTargets) || _seenAbilities.Contains(boss.AbilityRequiredForKill));
+            return new IndexedEncounter
+            {
+                StartTime = start, EndTime = _end, EncounterName = area.Name, EncounterLogName = area.Metadata?.LogName ?? "",
+                ActivityType = area.Activity,
+                BossName = name ?? "", Difficulty = difficulty, PlayerCount = groupSize,
+                Players = _players.OrderBy(player => player, StringComparer.OrdinalIgnoreCase).ToList(),
+                Outcome = killed && name != null ? "Kill" : inProgress ? "In progress" : name == null ? "Combat" : "Attempt"
+            };
+        }
     }
     private readonly record struct Actor(string Name, long Id, bool IsPlayer)
     {
@@ -314,7 +315,16 @@ internal sealed class CombatLogMetadataScanner
                 else
                 {
                     int end = field.IndexOfAny('#', '|', ':');
-                    return new Actor((end < 0 ? field[1..] : field.Slice(1, end - 1)).ToString(), 0, true);
+                    var name = (end < 0 ? field[1..] : field.Slice(1, end - 1)).ToString();
+                    if (name.Length == 0) return new Actor("", 0, false);
+                    long playerId = 0;
+                    if (end >= 0 && field[end] == '#')
+                    {
+                        var id = field[(end + 1)..];
+                        var idEnd = id.IndexOfAny('|', ':');
+                        long.TryParse(idEnd < 0 ? id : id[..idEnd], out playerId);
+                    }
+                    return new Actor(name, playerId, true);
                 }
             }
             int brace = field.IndexOf('{');

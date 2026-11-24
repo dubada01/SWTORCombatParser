@@ -212,6 +212,18 @@
       "Lord Kanoth",
       "Lady Dominique~?~Lady Dominique|Watchdog"
     ]
+  },
+  {
+    "LogName": "Children of Nul",
+    "LogId": "945872057663605",
+    "Name": "Children of Nul",
+    "EncounterType": 1,
+    "UseVeteranIdsForMaster": false,
+    "BossNames": [
+      "Nul Acolyte",
+      "Force Beast",
+      "Last Daughter"
+    ]
   }
 ]
 

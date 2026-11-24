@@ -13,7 +13,7 @@
                 <RowDefinition Height="Auto"/>
                 <RowDefinition Height="0.85*"/>
                 <RowDefinition Height="{Binding TotalRowHeight}"/>
-                <RowDefinition Height="{Binding LeaderboardRowHeight}"/>
+                <RowDefinition Height="Auto"/>
             </Grid.RowDefinitions>
             <ScrollViewer VerticalScrollBarVisibility="Hidden" x:Name="ScrollView" IsHitTestVisible="{Binding OverlaysMoveable}" Margin="0,0,0,0" Grid.Row="1" HorizontalScrollBarVisibility="Disabled">
                 <ItemsControl ItemsSource="{Binding MetricBars, UpdateSourceTrigger=PropertyChanged}">
@@ -45,8 +45,8 @@
                                         CornerRadius="{Binding BarRadius}" >
                                         <Border.Background>
                                             <MultiBinding Converter="{StaticResource FullOverlayMetricTypeToColorConverter}" ConverterParameter="Primary">
-                                                <Binding Path="Type" />
-                                                <Binding Path="SecondaryType" />
+                                                <Binding Path="BarType" />
+                                                <Binding Path="SecondaryBarType" />
                                                 <Binding Path="Player" />
                                             </MultiBinding>
                                         </Border.Background>
@@ -58,8 +58,8 @@
                                         CornerRadius="{Binding BarRadiusSecondary}">
                                     <Border.Background>
                                         <MultiBinding Converter="{StaticResource FullOverlayMetricTypeToColorConverter}" ConverterParameter="Secondary">
-                                            <Binding Path="Type" />
-                                            <Binding Path="SecondaryType" />
+                                            <Binding Path="BarType" />
+                                            <Binding Path="SecondaryBarType" />
                                             <Binding Path="Player" />
                                         </MultiBinding>
                                     </Border.Background>
@@ -109,14 +109,10 @@
                 <TextBlock Text="TOTAL" Classes="OverlayLabel" Margin="6,0" VerticalAlignment="Center"/>
                 <TextBlock Margin="0,0,7,0" Grid.Column="1" FontSize="{Binding TotalFontSize}" FontFamily="{StaticResource MainFont}" HorizontalAlignment="Right" VerticalAlignment="Center" Foreground="#D8C599" Text="{Binding MetricTotal}"/>
             </Grid>
-            <StackPanel IsVisible="{Binding HasLeaderboard, Converter={StaticResource BooleanToVisibiityConverter}}" Margin="15,2,2,2" Grid.Row="3" Orientation="Horizontal">
-                <Viewbox MaxHeight="18"  HorizontalAlignment="Left" >
-                    <TextBlock FontFamily="{StaticResource MainFont}" Foreground="WhiteSmoke" Text="Leaderboard:"/>
-                </Viewbox>
-                <Viewbox MaxHeight="18" Margin="7,0,0,0" VerticalAlignment="Center" HorizontalAlignment="Left" >
-                    <Image Opacity="1" Source="{Binding OverlayTypeImage}"/>
-                </Viewbox>
-
-            </StackPanel>
+            <Border Grid.Row="3" Classes="OverlayDetail">
+                <TextBlock IsVisible="{Binding HasLeaderboard}" Margin="15,2,2,2" VerticalAlignment="Center"
+                           FontFamily="{StaticResource MainFont}" Foreground="WhiteSmoke"
+                           Text="{Binding LeaderboardSourceName, StringFormat='Leaderboard: {0}'}"/>
+            </Border>
     </Grid>
 </UserControl>

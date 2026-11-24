@@ -222,7 +222,7 @@ namespace SWTORCombatParser.Model.CombatParsing
             if (currentEncounter == null)
                 return ("", "", "");
 
-            var validLogs = logs.Where(l => !(l.Effect.EffectType == EffectType.TargetChanged && l.Source.IsCharacter) && !string.IsNullOrEmpty(l.Target.Name)).ToList();
+            var validLogs = logs.Where(IsBossEvidence).ToList();
             if (currentEncounter.Name.Contains("Open World"))
             {
                 if (validLogs.Select(l => l.Target).DistinctBy(t => t.LogId).Any(t => EncounterLoader.OpenWorldBosses.Any(owb=>owb.BossId == t.LogId)))
@@ -248,7 +248,7 @@ namespace SWTORCombatParser.Model.CombatParsing
             var bossesDetected = GetCurrentBossNames(validLogs, currentEncounter);
             if (bossesDetected.Count == 0)
                 return ("", "", "");
-            var boss = currentEncounter.BossInfos.FirstOrDefault(b => bossesDetected.All(t => b.TargetIds.Contains(t)));
+            var boss = FindBoss(currentEncounter, bossesDetected);
             if (boss != null)
             {
                 return (boss.EncounterName, currentEncounter.NumberOfPlayer.Replace("Player", "").Trim(), currentEncounter.Difficutly);
@@ -261,12 +261,12 @@ namespace SWTORCombatParser.Model.CombatParsing
             if (currentEncounter == null)
                 return new BossInfo();
 
-            var validLogs = logs.Where(l => !(l.Effect.EffectType == EffectType.TargetChanged && l.Source.IsCharacter) && !string.IsNullOrEmpty(l.Target.Name)).ToList();
+            var validLogs = logs.Where(IsBossEvidence).ToList();
 
             var bossesDetected = GetCurrentBossNames(validLogs, currentEncounter);
             if (bossesDetected.Count == 0)
                 return new BossInfo();
-            var boss = currentEncounter.BossInfos.FirstOrDefault(b => bossesDetected.All(t => b.TargetIds.Contains(t)));
+            var boss = FindBoss(currentEncounter, bossesDetected);
             if (boss != null)
             {
                 return boss;
@@ -274,37 +274,36 @@ namespace SWTORCombatParser.Model.CombatParsing
 
             return new BossInfo();
         }
-        private static List<long> GetCurrentBossNames(List<ParsedLogEntry> logs, EncounterInfo currentEncounter)
+
+        internal static BossInfo? FindBoss(EncounterInfo encounter, IReadOnlyCollection<long> seenTargets) =>
+            seenTargets.Count == 0 ? null : encounter.BossInfos.FirstOrDefault(boss => seenTargets.All(boss.TargetIds.Contains));
+
+        internal static bool IsBossEvidence(ParsedLogEntry log) => !string.IsNullOrEmpty(log.Target.Name) &&
+            !(log.Effect.EffectType == EffectType.TargetChanged && log.Source.IsCharacter);
+
+        private static HashSet<long> GetCurrentBossNames(List<ParsedLogEntry> logs, EncounterInfo currentEncounter)
         {
-            if (currentEncounter == null)
-                return new List<long>();
-
             var bossIds = new HashSet<long>(currentEncounter.BossInfos.SelectMany(b => b.TargetIds));
-
-            var bossNamesFound = new List<long>();
+            var seenTargets = new HashSet<long>();
             foreach (var log in logs)
-            {
-                if (bossIds.Contains(log.Source.LogId))
-                {
-                    if (log.Effect.EffectType == EffectType.Remove)
-                    {
-                        continue;
-                    }
-                    log.Source.IsBoss = true;
-                    bossNamesFound.Add(log.Source.LogId);
-                }
-                if (bossIds.Contains(log.Target.LogId))
-                {
-                    if (log.Effect.EffectType == EffectType.TargetChanged)
-                    {
-                        continue;
-                    }
-                    log.Target.IsBoss = true;
-                    bossNamesFound.Add(log.Target.LogId);
-                }
-            }
+                ObserveBossTargets(log, bossIds, seenTargets, markEntities: true);
+            return seenTargets;
+        }
 
-            return bossNamesFound.Distinct().ToList();
+        internal static void ObserveBossTargets(ParsedLogEntry log, HashSet<long> bossIds, HashSet<long> seenTargets,
+            bool markEntities = false)
+        {
+            if (bossIds.Contains(log.Source.LogId))
+            {
+                if (log.Effect.EffectType == EffectType.Remove) return;
+                if (markEntities) log.Source.IsBoss = true;
+                seenTargets.Add(log.Source.LogId);
+            }
+            if (log.Effect.EffectType != EffectType.TargetChanged && bossIds.Contains(log.Target.LogId))
+            {
+                if (markEntities) log.Target.IsBoss = true;
+                seenTargets.Add(log.Target.LogId);
+            }
         }
         private static void UpdateBossEntities(IEnumerable<ParsedLogEntry> logs, EncounterInfo currentEncounter)
         {

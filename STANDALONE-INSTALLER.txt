@@ -1,0 +1,102 @@
+ORBS STANDALONE WINDOWS INSTALLER
+
+Build from PowerShell at the repository root:
+
+  powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\build\Build-StandaloneInstaller.ps1
+
+Requires Windows, a .NET SDK supporting net8.0, and Advanced Installer 22.3 or
+newer. The project uses Advanced Installer's Simple project type. The script
+discovers AdvancedInstaller.com, or accepts -AdvancedInstallerPath explicitly.
+
+The script publishes the CURRENT working tree as Release/win-x64, bundles .NET
+and the native dependencies, and creates one MSI with all cabinets embedded.
+Users do not need the Microsoft Store or a separate .NET installation.
+Windows 10/11 x64 is the desktop target. Installation is per-machine and requests
+administrator access. Start-menu and desktop shortcuts launch Orbs.exe directly.
+Windows Installed Apps provides repair/uninstall.
+
+Version defaults to VersionPrefix in SWTORCombatParser.csproj. Use -Version 2.7.0.1
+to set a standalone revision. The app and MSI display the requested version.
+Windows Installer compares the first three fields, so increase major/minor for
+each standalone upgrade. MSI limits major/minor to 255.
+Do not replace a published version with different contents. A version has a
+stable ProductCode; the UpgradeCode is retained from SwtorCombatInstaller.aip so
+newer releases are configured to replace older standalone installs and prevent
+downgrades. Test migration from your actual older installer before release.
+
+The Store app has a separate identity. This installer does not uninstall it.
+Both installations can share user data and only one Orbs instance should run.
+Close Orbs before installing/upgrading. Settings under
+%LOCALAPPDATA%\DubaTech\SWTORCombatParser are outside the MSI payload; uninstall
+does not remove them. Back them up before testing migrations.
+
+OUTPUT
+
+.standalone-packages\<version>-<timestamp> contains:
+  release\Orbs-<version>-windows-x64.msi          The installer to upload.
+  release\Orbs-<version>-windows-x64.msi.sha256   SHA-256 of that installer.
+  verification.json                  Identity, signature status, payload hashes.
+  publish.log / installer.log         Build diagnostics.
+  OrbsStandalone.aip                  Generated, populated project for inspection.
+  publish\                           Complete application payload.
+
+Only the two files in release need to be distributed. Build output is ignored
+by Git. -OutputDirectory accepts an empty destination and never overwrites an
+existing build. The checked-in Installer Project\OrbsStandalone.aip is a base
+template: use the script to populate it. The legacy installer files are retained.
+
+The build checks the actual MSI's x64 metadata, version, upgrade rules, shortcuts,
+embedded cabinets, and every destination file and size against the publish tree.
+It records SHA-256 hashes of the published files. These checks do not replace a
+clean-machine installation/upgrade/uninstall test.
+
+SIGNING
+
+Without -CertificateThumbprint, the MSI and app are unsigned. Windows may show
+Unknown publisher or SmartScreen warnings. Unsigned distribution is supported.
+To sign a future release, use your trusted code-signing certificate in Cert:\CurrentUser\My:
+
+  .\build\Build-StandaloneInstaller.ps1 -CertificateThumbprint <thumbprint>
+
+This signs Orbs.exe before packaging and the MSI afterward, uses SHA-256 with an
+RFC 3161 timestamp, verifies both signatures, and THEN creates the checksum.
+Requires the Windows SDK's signtool.exe. -TimestampUrl can select your CA's
+timestamp service. Certificate private keys are never copied into the package.
+
+GITHUB RELEASES AND WEBSITE
+
+1. Commit/review the intended release source and tag that exact version.
+2. Build from that source, test, and create a draft GitHub Release for its tag.
+3. Upload Orbs-<version>-windows-x64.msi and its .sha256 sidecar from release.
+4. Publish the release when ready, using the matching v<version> tag.
+5. Run the existing update-downloads.yml workflow on master, or wait for its
+   scheduled reconciliation. It verifies the asset digest and checksum, then
+   updates windows-msi in downloads.json on the downloads branch.
+6. Verify https://orbs-stats.com/downloads.json and the site's download menu.
+
+The site reads this manifest initially and once per minute. Its proxy and GitHub
+CDN may add a few minutes of delay. Normal releases need no website deployment.
+For v2.5.0, the direct URL is:
+
+   https://github.com/dubada01/SWTORCombatParser/releases/download/v2.5.0/Orbs-2.5.0-windows-x64.msi
+
+Use version-specific URLs: the repository has separate platform releases, so a
+generic /releases/latest link can point to a Linux or macOS release.
+No site deployment or release publication is performed by the build script.
+GitHub documents release links at:
+https://docs.github.com/en/repositories/releasing-projects-on-github/linking-to-releases
+
+UPDATES AND RELEASE TESTING
+
+Standalone updates are manual: download and run the newer MSI. The app's existing
+update button still opens the Microsoft Store; this packaging work does not add
+an automatic updater or change that button's behavior.
+
+Before publishing, test in a clean Windows VM/Sandbox without .NET installed:
+  - Install the MSI, launch from Start, close, and relaunch.
+  - Review a combat log, plots, icons, encounter timers, and timer audio.
+  - Test an upgrade from a previously distributed standalone MSI; confirm one
+    installed entry, working shortcuts, and retained preferences/custom timers.
+  - Verify a downgrade is rejected and repair/uninstall behave correctly.
+  - Verify uninstall removes app files/shortcuts but retains user settings.
+  - Test live SWTOR parsing, hotkeys, overlays, and audio on a real game machine.

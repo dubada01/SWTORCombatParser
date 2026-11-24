@@ -82,6 +82,9 @@
 
             <Grid Grid.Column="1" RowDefinitions="Auto,*,Auto" Margin="20,16,20,16">
                 <StackPanel Spacing="8" Margin="0,0,0,12">
+                    <TextBox Text="{Binding Keywords, UpdateSourceTrigger=PropertyChanged}"
+                             AutomationProperties.Name="Keyword search" MinHeight="36"
+                             Watermark="Search by keyword, e.g. TFB NiM, SNV HM, Bestia, or a player name"/>
                     <TextBlock Text="{Binding ResultSummary}" FontSize="14" FontWeight="SemiBold"/>
                     <ProgressBar IsVisible="{Binding IsIndexing}" IsIndeterminate="True" Height="3"/>
                     <TextBlock Text="{Binding Error}" IsVisible="{Binding HasError}" Foreground="#F5BA83" TextWrapping="Wrap" FontSize="12"/>

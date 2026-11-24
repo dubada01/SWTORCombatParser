@@ -9,6 +9,29 @@ namespace SWTORCombatParser_Test;
 
 public class NetworkAndLeaderboardTests
 {
+    [TestCase(LeaderboardType.Off)]
+    [TestCase(LeaderboardType.ParselyAllDisciplines)]
+    [NonParallelizable]
+    public void SwitchingToOrbsCanUseTheAlreadySelectedBoss(LeaderboardType source)
+    {
+        var previousType = Leaderboards.CurrentLeaderboardType;
+        var previousCombat = Leaderboards.CurrentCombat;
+        try
+        {
+            Leaderboards.CurrentLeaderboardType = source;
+            var boss = new Combat { EncounterBossDifficultyParts = ("Revan", "8", "Veteran") };
+            Leaderboards.UpdateOverlaysWithNewLeaderboard(boss, true);
+            Assert.That(Leaderboards.CurrentCombat, Is.SameAs(boss));
+            Leaderboards.UpdateOverlaysWithNewLeaderboard(new Combat(), true);
+            Assert.That(Leaderboards.CurrentCombat, Is.Null);
+        }
+        finally
+        {
+            Leaderboards.CurrentCombat = previousCombat;
+            Leaderboards.CurrentLeaderboardType = previousType;
+        }
+    }
+
     [Test]
     public async Task UploadPreparationFailureReturnsAnError()
     {

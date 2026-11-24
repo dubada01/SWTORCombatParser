@@ -86,15 +86,14 @@ public sealed class CombatLogIndexService
             // Load parser metadata only if some raw file actually needs scanning. Configuration errors
             // belong to the refresh, not to individual logs, and must not remove last-good rows.
             if (files.Any(file => !results.TryGetValue(file.FullName, out var cached) ||
-                cached.FileSize != file.Length || cached.LastWriteTimeUtc != file.LastWriteTimeUtc))
+                !IsCurrent(cached, file)))
                 scanner = new CombatLogMetadataScanner(_metadataDirectory);
             foreach (var file in files)
             {
                 token.ThrowIfCancellationRequested();
                 try
                 {
-                    if (results.TryGetValue(file.FullName, out var cached) && cached.FileSize == file.Length &&
-                        cached.LastWriteTimeUtc == file.LastWriteTimeUtc)
+                    if (results.TryGetValue(file.FullName, out var cached) && IsCurrent(cached, file))
                     {
                         reused++;
                     }
@@ -193,6 +192,10 @@ public sealed class CombatLogIndexService
         }
     }
 
+    // Keep older summaries searchable while the refresh computes updated outcomes from the source logs.
+    private static bool IsCurrent(IndexedCombatLog cached, FileInfo file) => cached.ScanVersion == CombatLogMetadataScanner.ScanVersion &&
+        cached.FileSize == file.Length && cached.LastWriteTimeUtc == file.LastWriteTimeUtc;
+
     private IReadOnlyList<IndexedCombatLog> LoadCache(string directory)
     {
         var logs = new Dictionary<string, IndexedCombatLog>(PathComparer);
@@ -231,7 +234,8 @@ public sealed class CombatLogIndexService
     private static bool IsValid(IndexedCombatLog? log, string directory) => log != null && log.FileName != null &&
         IsLocalPath(log.FilePath, directory) && log.Players != null && log.Players.All(p => p != null) && log.Encounters != null &&
         log.Encounters.All(e => e != null && e.Players != null && e.Players.All(p => p != null) &&
-            e.ActivityType != null && e.EncounterName != null && e.BossName != null && e.Difficulty != null && e.Outcome != null);
+            e.ActivityType != null && e.EncounterName != null && e.EncounterLogName != null &&
+            e.BossName != null && e.Difficulty != null && e.Outcome != null);
 
     private static bool IsLocalPath(string? path, string directory)
     {

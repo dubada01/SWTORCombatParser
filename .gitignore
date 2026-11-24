@@ -354,6 +354,7 @@ healthchecksdb
 
 # Reproducible Store/local package build artifacts and public test certificates
 .store-packages/
+.standalone-packages/
 
 # Local credentials, agent notes, and generated diagnostics must stay private.
 .env

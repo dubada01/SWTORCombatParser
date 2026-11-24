@@ -1,3 +1,11 @@
-In order to install Orbs, you'll need to install .NET 7. 
+Build the current standalone Windows installer from the repository root:
 
-The .NET 7 installer can be found in the Prerequisites folder. If you want to have an up-to-date version of Orbs, you'll need to check here periodically, or use the version from the Microsoft Store: https://www.microsoft.com/store/productId/9P63T6ZQMHBZ
+  powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\build\Build-StandaloneInstaller.ps1
+
+It produces Orbs-<version>-windows-x64.msi with .NET and native dependencies included.
+See STANDALONE-INSTALLER.txt for signing, verification, GitHub Releases, and the
+website download link. OrbsStandalone.aip is the base template; the build script
+populates a generated copy with the current published app.
+
+SwtorCombatInstaller.aip, its backups, Prerequisites, and the checked-in old
+installers are legacy artifacts and are not used by the current build.

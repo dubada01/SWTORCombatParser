@@ -88,37 +88,11 @@ namespace SWTORCombatParser.DataStructures
             {
                 if (BossKillOverride)
                     return true;
-                if (RequiredDeadTargetsForKill.Count > 0)
-                {
-                    if(BossInfo.IsOpenWorld)
-                    {
-                        // Check if all required targets are killed using efficient HashSet lookup
-                        var openWorldBosses = new HashSet<long>(RequiredDeadTargetsForKill);
-                        if(AllLogs.Values.Where(l => l.Effect.EffectId == _7_0LogParsing.DeathCombatId)
-                        .Select(l => l.Target.LogId).Any(kill => openWorldBosses.Contains(kill)))
-                        {
-                            return true;
-                        }
-                    }
-                    // Check if all required targets are killed using efficient HashSet lookup
-                    var killedTargetsSet = new HashSet<long>(RequiredDeadTargetsForKill);
-                    if (killedTargetsSet.IsSubsetOf(AllLogs.Values.Where(l => l.Effect.EffectId == _7_0LogParsing.DeathCombatId)
-                        .Select(l => l.Target.LogId)))
-                    {
-                        return true;
-                    }
-                }
-
-                if (RequiredAbilityForKill != 0)
-                {
-                    // Check if at least one log contains the required ability
-                    if (AllLogs.Values.Any(l => l.AbilityId == RequiredAbilityForKill))
-                    {
-                        return true;
-                    }
-                }
-
-                return false;
+                if (BossInfo == null)
+                    return false;
+                return (RequiredDeadTargetsForKill.Count > 0 && BossInfo.HasRequiredDeaths(AllLogs.Values
+                    .Where(log => log.Effect.EffectId == _7_0LogParsing.DeathCombatId).Select(log => log.Target.LogId).ToHashSet())) ||
+                    (RequiredAbilityForKill != 0 && AllLogs.Values.Any(log => log.AbilityId == RequiredAbilityForKill));
             }
         }
         public ConcurrentDictionary<long,ParsedLogEntry> AllLogs { get; set; } = new();

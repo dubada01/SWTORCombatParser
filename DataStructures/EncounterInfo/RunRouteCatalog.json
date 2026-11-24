@@ -195,6 +195,16 @@
     ]
   },
   {
+    "Encounter": "Children of Nul",
+    "RequireFirstBoss": true,
+    "CompletionBoss": "Last Daughter",
+    "Bosses": [
+      "Nul Acolyte",
+      "Force Beast",
+      "Last Daughter"
+    ]
+  },
+  {
     "Encounter": "The Black Talon",
     "RequireFirstBoss": false,
     "CompletionBoss": "Yadira Ban",

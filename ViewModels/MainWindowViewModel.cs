@@ -156,7 +156,10 @@ namespace SWTORCombatParser.ViewModels
             HotkeyHandler = hotkeyHandler;
             Leaderboards.Init();
 
-            Title = $"{Assembly.GetExecutingAssembly().GetName().Name} v{Assembly.GetExecutingAssembly().GetName().Version.ToString(3)}";
+            var assembly = Assembly.GetExecutingAssembly();
+            var version = assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion
+                ?? assembly.GetName().Version?.ToString(3);
+            Title = $"{assembly.GetName().Name} v{version}";
             
             DefaultPhaseLoader.LoadBuiltinPhases();
             ClassIdentifier.InitializeAvailableClasses();

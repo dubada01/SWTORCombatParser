@@ -974,6 +974,26 @@ public static class LogIdFactory
                         }
                     };
                     break;
+                case "Children of Nul":
+                    encounter.BossIds = new()
+                    {
+                        ["Nul Acolyte"] = new()
+                        {
+                            ["Story 8"] = [4922389003501568L],
+                            ["Veteran 8"] = [4922389003501568L]
+                        },
+                        ["Force Beast"] = new()
+                        {
+                            ["Story 8"] = [4932512241418240L],
+                            ["Veteran 8"] = [4932512241418240L]
+                        },
+                        ["Last Daughter"] = new()
+                        {
+                            ["Story 8"] = [4946380690817024L],
+                            ["Veteran 8"] = [4946380690817024L]
+                        }
+                    };
+                    break;
                 //////////FLASHPOINTS///////////
                 case "The Black Talon":
                     encounter.BossIds = new Dictionary<string, Dictionary<string, List<long>>>()

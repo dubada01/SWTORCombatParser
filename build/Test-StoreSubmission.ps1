@@ -106,8 +106,12 @@ $result = Invoke-OrbsStoreRelease -Action Submit -Target Production -PackagePath
 Assert-That ($result.PublishMode -eq 'Manual' -and $state.Put.targetPublishMode -eq 'Manual') 'Production must default to a manual release.'
 Assert-That ($state.Put.listings.'en-us'.baseListing.description -eq 'Keep this' -and $state.Put.pricing.priceId -eq 'Free') 'Listing or pricing changed.'
 Reset-Mocks
-$result = Invoke-OrbsStoreRelease -Action Submit -Target Production -PublishMode Immediate -PackagePath $good
+$notesFile = Join-Path $fixtureRoot 'release-notes.txt'
+'Search combat logs by keyword.' | Set-Content -LiteralPath $notesFile -Encoding UTF8
+$result = Invoke-OrbsStoreRelease -Action Submit -Target Production -PublishMode Immediate -PackagePath $good -ReleaseNotesFile $notesFile
 Assert-That ($state.Put.targetPublishMode -eq 'Immediate') 'Explicit automatic production release was not honored.'
+Assert-That ($state.Put.listings.'en-us'.baseListing.releaseNotes -eq 'Search combat logs by keyword.') 'Release notes did not reach the en-US listing.'
+Assert-That ($state.Put.listings.'en-us'.baseListing.description -eq 'Keep this') 'Updating release notes altered the listing description.'
 
 foreach ($case in @('Pending','NoGroups','WrongApp','Version','UploadFails')) {
     Reset-Mocks

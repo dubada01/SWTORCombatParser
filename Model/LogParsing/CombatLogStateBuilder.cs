@@ -32,14 +32,14 @@ namespace SWTORCombatParser.Model.LogParsing
                 CurrentState.CurrentLocation = log.Effect.EffectName;
                 CurrentState.LogVersion = LogVersion.NextGen;
             }
-            UpdatePlayerDeathState(log);
+            UpdatePlayerDeathState(CurrentState, log);
             UpdateEnemyDeathState(log);
             SetCharacterPositions(log);
 
             if (log.Effect.EffectType == EffectType.DisciplineChanged)
-                UpdatePlayerClassState(log, liveLog);
+                UpdatePlayerClassState(CurrentState, log, liveLog);
             if (log.Effect.EffectType == EffectType.TargetChanged)
-                UpdatePlayerTargets(log);
+                UpdatePlayerTargets(CurrentState, log);
             if (log.LogLocation != null)
                 UpdateEncounterEntered(log, liveLog);
             UpdateCombatModifierState(log);
@@ -88,23 +88,23 @@ namespace SWTORCombatParser.Model.LogParsing
 
             }
         }
-        private static void UpdatePlayerDeathState(ParsedLogEntry log)
+        internal static void UpdatePlayerDeathState(LogState state, ParsedLogEntry log)
         {
             if (!log.Target.IsCharacter)
                 return;
             var player = log.Target;
-            if (!CurrentState.PlayerDeathChangeInfo.ContainsKey(player) &&
-                CurrentState.PlayerDeathChangeInfo.Keys.All(k => k.Id != player.Id))
+            if (!state.PlayerDeathChangeInfo.ContainsKey(player) &&
+                state.PlayerDeathChangeInfo.Keys.All(k => k.Id != player.Id))
             {
-                CurrentState.PlayerDeathChangeInfo[player] = new ConcurrentDictionary<DateTime, bool>
+                state.PlayerDeathChangeInfo[player] = new ConcurrentDictionary<DateTime, bool>
                 {
                     [log.TimeStamp] = false
                 };
             }
             if (log.Effect.EffectId == _7_0LogParsing.DeathCombatId)
-                CurrentState.PlayerDeathChangeInfo[player][log.TimeStamp] = true;
+                state.PlayerDeathChangeInfo[player][log.TimeStamp] = true;
             if (log.Effect.EffectId == _7_0LogParsing.RevivedCombatId)
-                CurrentState.PlayerDeathChangeInfo[player][log.TimeStamp] = false;
+                state.PlayerDeathChangeInfo[player][log.TimeStamp] = false;
         }
         private static void UpdateEnemyDeathState(ParsedLogEntry log)
         {
@@ -127,25 +127,25 @@ namespace SWTORCombatParser.Model.LogParsing
             if (log.Effect.EffectId == _7_0LogParsing.DeathCombatId && log.Target == e)
                 CurrentState.EnemyDeathChangeInfo[e][log.TimeStamp] = true;
         }
-        private static void UpdatePlayerClassState(ParsedLogEntry parsedLine, bool realTime)
+        internal static void UpdatePlayerClassState(LogState state, ParsedLogEntry parsedLine, bool realTime)
         {
             if (!parsedLine.Source.IsCharacter)
                 return;
-            if (!CurrentState.PlayerClassChangeInfo.ContainsKey(parsedLine.Source))
-                CurrentState.PlayerClassChangeInfo[parsedLine.Source] = new ConcurrentDictionary<DateTime, SWTORClass>();
+            if (!state.PlayerClassChangeInfo.ContainsKey(parsedLine.Source))
+                state.PlayerClassChangeInfo[parsedLine.Source] = new ConcurrentDictionary<DateTime, SWTORClass>();
 
             if (parsedLine.Error == ErrorType.IncompleteLine)
                 return;
-            CurrentState.PlayerClassChangeInfo[parsedLine.Source][parsedLine.TimeStamp] = parsedLine.SourceInfo.Class;
+            state.PlayerClassChangeInfo[parsedLine.Source][parsedLine.TimeStamp] = parsedLine.SourceInfo.Class;
             if (parsedLine.Source.IsLocalPlayer && realTime)
                 PlayerDiciplineChanged.InvokeSafely(parsedLine.Source, parsedLine.SourceInfo.Class);
         }
-        private static void UpdatePlayerTargets(ParsedLogEntry log)
+        internal static void UpdatePlayerTargets(LogState state, ParsedLogEntry log)
         {
-            var dictToUse = CurrentState.PlayerTargetsInfo;
+            var dictToUse = state.PlayerTargetsInfo;
             if (!log.Source.IsCharacter)
             {
-                dictToUse = CurrentState.EnemyTargetsInfo;
+                dictToUse = state.EnemyTargetsInfo;
             }
             if (!dictToUse.ContainsKey(log.Source))
                 dictToUse[log.Source] = new ConcurrentDictionary<DateTime, EntityInfo>();

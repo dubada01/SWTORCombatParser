@@ -36,7 +36,7 @@ public sealed class LogBrowserViewModel : ReactiveObject, IDisposable
     public LogReplayRequest? CreateReplayRequest() => ReplayAvailable && SelectedLog != null && SelectedReplay != null
         ? new LogReplayRequest(SelectedLog.FilePath, SelectedReplay.From, SelectedReplay.Through, SimulatePartialWrite) : null;
     private string _activity = All, _encounter = All, _boss = All, _difficulty = All, _groupSize = All;
-    private string _playerName = "", _status = "Reading saved log library…", _error = "";
+    private string _keywords = "", _playerName = "", _status = "Reading saved log library…", _error = "";
     private DateTime? _fromDate, _toDate;
     private bool _isIndexing, _disposed, _changingOptions, _refreshingChoices;
     private int _searchGeneration;
@@ -116,6 +116,7 @@ public sealed class LogBrowserViewModel : ReactiveObject, IDisposable
     public string BossName { get => _boss; set { if (_refreshingChoices || value == null || value == _boss) return; this.RaiseAndSetIfChanged(ref _boss, value); QueueSearch(); } }
     public string Difficulty { get => _difficulty; set { if (_refreshingChoices || value == null || value == _difficulty) return; this.RaiseAndSetIfChanged(ref _difficulty, value); QueueSearch(); } }
     public string GroupSize { get => _groupSize; set { if (_refreshingChoices || value == null || value == _groupSize) return; this.RaiseAndSetIfChanged(ref _groupSize, value); QueueSearch(); } }
+    public string Keywords { get => _keywords; set { this.RaiseAndSetIfChanged(ref _keywords, value ?? ""); QueueSearch(); } }
     public string PlayerName { get => _playerName; set { this.RaiseAndSetIfChanged(ref _playerName, value ?? ""); QueueSearch(); } }
     public DateTime? FromDate { get => _fromDate; set { this.RaiseAndSetIfChanged(ref _fromDate, value); QueueSearch(); } }
     public DateTime? ToDate { get => _toDate; set { this.RaiseAndSetIfChanged(ref _toDate, value); QueueSearch(); } }
@@ -232,6 +233,7 @@ public sealed class LogBrowserViewModel : ReactiveObject, IDisposable
         BossName = All;
         Difficulty = All;
         GroupSize = All;
+        Keywords = "";
         PlayerName = "";
         FromDate = null;
         ToDate = null;
@@ -249,6 +251,7 @@ public sealed class LogBrowserViewModel : ReactiveObject, IDisposable
         var generation = ++_searchGeneration;
         var filter = new CombatLogSearchFilter
         {
+            Keywords = Keywords,
             ActivityType = ActivityType == All ? null : ActivityType,
             EncounterName = EncounterName == All ? null : EncounterName,
             BossName = BossName == All ? null : BossName,

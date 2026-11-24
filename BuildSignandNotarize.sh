@@ -3,8 +3,8 @@ set -euo pipefail
 
 # Use the project-selected macOS version unless the caller supplies one.
 VERSION="${1:-$(dotnet msbuild ./SWTORCombatParser.csproj -nologo -getProperty:Version -p:RuntimeIdentifier=osx-arm64)}"
-if [[ ! "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+\.1$ ]]; then
-  echo "macOS versions must end in .1 (for example 2.4.1.1). Received: $VERSION"
+if [[ ! "$VERSION" =~ ^[0-9]+\.[0-9]+\.1$ ]]; then
+  echo "Use major.minor.platform for macOS (for example 2.4.1). Received: $VERSION"
   exit 1
 fi
 

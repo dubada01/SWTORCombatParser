@@ -9,6 +9,7 @@ using System;
 using System.Collections;
 using System.Collections.Generic;
 using System.Collections.ObjectModel;
+using System.Collections.Specialized;
 using System.ComponentModel;
 using System.Linq;
 using System.Reactive;
@@ -89,7 +90,22 @@ namespace SWTORCombatParser.ViewModels.DataGrid
         private List<OverlayType> _selectedColumnTypes = new(_defaultColumns);
         private CustomComparer _sortComparer = new("Name", ListSortDirection.Ascending);
         private static List<OverlayType> _defaultColumns = new() { OverlayType.DPS, OverlayType.Damage, OverlayType.EHPS, OverlayType.EffectiveHealing, OverlayType.DamageTaken, OverlayType.APM };
-        private ObservableCollection<MemberInfoViewModel> partyMembers = new();
+        private readonly CombatRows _partyMembers = new();
+        private sealed class CombatRows : ObservableCollection<MemberInfoViewModel>
+        {
+            public void ReplaceRows(List<MemberInfoViewModel> rows)
+            {
+                CheckReentrancy();
+                bool countChanged = Count != rows.Count;
+                // The DataGrid must see the complete roster before it recycles displayed rows.
+                Items.Clear();
+                foreach (var row in rows)
+                    Items.Add(row);
+                if (countChanged) OnPropertyChanged(new PropertyChangedEventArgs(nameof(Count)));
+                OnPropertyChanged(new PropertyChangedEventArgs("Item[]"));
+                OnCollectionChanged(new NotifyCollectionChangedEventArgs(NotifyCollectionChangedAction.Reset));
+            }
+        }
         private ObservableCollection<DataGridHeaderViewModel> headerNames;
         private string _localPlayer = "";
         private string _selectedNewColumn;
@@ -158,10 +174,7 @@ namespace SWTORCombatParser.ViewModels.DataGrid
         public event Action RowsReordering = delegate { };
         public event Action RowsReordered = delegate { };
         public bool CanAddColumns => _selectedColumnTypes.Count < 8 && PartyMembers.Count > 0;
-        public ObservableCollection<MemberInfoViewModel> PartyMembers
-        {
-            get => partyMembers; set => this.RaiseAndSetIfChanged(ref partyMembers, value);
-        }
+        public ObservableCollection<MemberInfoViewModel> PartyMembers => _partyMembers;
         
         public void UpdateCombat(Combat updatedCombat)
         {
@@ -209,27 +222,24 @@ namespace SWTORCombatParser.ViewModels.DataGrid
                     .OrderBy(p => p.Name).ToList();
                 var participantIds = participants.Select(p => p.LogId).ToHashSet();
 
-                // Keep surviving row objects (including totals) and publish only real
-                // membership changes. A live tick must never clear the table.
-                foreach (var row in PartyMembers.Where(row => !row.IsTotalsRow &&
-                             !participantIds.Contains(row._entity.LogId)).ToList())
-                    PartyMembers.Remove(row);
-                var rowsById = PartyMembers.Where(row => !row.IsTotalsRow)
-                    .ToDictionary(row => row._entity.LogId);
+                // Start in displayed order so tied players keep their rank.
+                var rows = PartyMembers.Where(row => !row.IsTotalsRow && participantIds.Contains(row._entity.LogId)).ToList();
+                var rowsById = rows.ToDictionary(row => row._entity.LogId);
                 foreach (var participant in participants)
                 {
                     if (rowsById.TryGetValue(participant.LogId, out var row))
                         row.Update(combat, columns, participant);
                     else
-                        PartyMembers.Add(new MemberInfoViewModel(PartyMembers.Count, participant, combat, columns));
+                        rows.Add(new MemberInfoViewModel(rows.Count, participant, combat, columns));
                 }
                 var totals = PartyMembers.FirstOrDefault(row => row.IsTotalsRow);
                 if (totals == null)
-                    PartyMembers.Add(new MemberInfoViewModel(PartyMembers.Count, null, combat, columns));
+                    totals = new MemberInfoViewModel(rows.Count, null, combat, columns);
                 else
                     totals.Update(combat, columns);
 
-                SortRows();
+                rows.Add(totals);
+                SortRows(rows);
                 this.RaisePropertyChanged(nameof(CanAddColumns));
                 ColumnsRefreshed();
                 this.RaisePropertyChanged(nameof(HasCombat));
@@ -242,28 +252,18 @@ namespace SWTORCombatParser.ViewModels.DataGrid
             Dispatcher.UIThread.Invoke(() =>
             {
                 _sortComparer = new CustomComparer(property, direction);
-                SortRows();
+                SortRows(PartyMembers);
             });
         }
 
-        private void SortRows()
+        private void SortRows(IEnumerable<MemberInfoViewModel> rows)
         {
-            // OrderBy is stable, so tied values keep their current positions.
-            var sorted = PartyMembers.OrderBy(row => row, _sortComparer).ToList();
+            var sorted = rows.OrderBy(row => row, _sortComparer).ToList();
             if (sorted.SequenceEqual(PartyMembers)) return;
             RowsReordering();
             try
             {
-                for (var i = 0; i < sorted.Count; i++)
-                {
-                    var oldIndex = PartyMembers.IndexOf(sorted[i]);
-                    if (oldIndex == i) continue;
-                    // This DataGrid's collection view doesn't reflect Move events.
-                    // Remove/insert only the displaced row using notifications it
-                    // supports; keep the same row object and ItemsSource.
-                    PartyMembers.RemoveAt(oldIndex);
-                    PartyMembers.Insert(i, sorted[i]);
-                }
+                _partyMembers.ReplaceRows(sorted);
             }
             finally { RowsReordered(); }
         }
