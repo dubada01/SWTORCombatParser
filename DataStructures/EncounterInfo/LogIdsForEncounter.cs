@@ -987,6 +987,11 @@ public static class LogIdFactory
                             ["Story 8"] = [4932512241418240L],
                             ["Veteran 8"] = [4932512241418240L]
                         },
+                        ["Engine Antechamber"] = new()
+                        {
+                            ["Story 8"] = [4946333446176768L, 4946329151209472L],
+                            ["Veteran 8"] = [4946333446176768L, 4946329151209472L]
+                        },
                         ["Last Daughter"] = new()
                         {
                             ["Story 8"] = [4946380690817024L],

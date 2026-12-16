@@ -16,7 +16,7 @@ namespace SWTORCombatParser.Model.LogIndex;
 /// <summary>A lightweight, isolated reader of area, player, and combat boundaries; no live parser state or event publication.</summary>
 internal sealed class CombatLogMetadataScanner
 {
-    internal const int ScanVersion = 1;
+    internal const int ScanVersion = 2;
     private readonly Dictionary<ulong, Area> _areas = new();
     private readonly Dictionary<string, Area> _areasByName = new(StringComparer.OrdinalIgnoreCase);
     private readonly Dictionary<long, string> _worldBosses = new();

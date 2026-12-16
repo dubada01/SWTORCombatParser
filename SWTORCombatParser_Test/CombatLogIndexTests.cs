@@ -80,25 +80,45 @@ public class CombatLogIndexTests
         Assert.That(indexed.Players, Is.EqualTo(new[] { "Tester" }));
     }
 
+    [TestCase(4946333446176768L)]
+    [TestCase(4946329151209472L)]
+    public async Task EitherAcolyteStartsEngineAntechamberButOneDeathIsNotAKill(long id)
+    {
+        var target = $"Test NPC {{{id}}}:42";
+        File.WriteAllLines(Path.Combine(_logs, "combat_2026-11-06_10_00_00.txt"), new[]
+        {
+            Area("10:00:00.000", "Children of Nul {945872057663605} 8 Player Story {836045448953651}"),
+            Event("10:00:01.000", "EnterCombat {836045448945489}"),
+            Hit("10:00:02.000", target),
+            Death("10:00:03.000", target),
+            Event("10:00:04.000", "ExitCombat {836045448945490}")
+        });
+        var fight = (await Service().RefreshAsync(_logs)).Single().Encounters.Single();
+        Assert.That(fight.BossName, Is.EqualTo("Engine Antechamber"));
+        Assert.That(fight.Outcome, Is.EqualTo("Attempt"));
+    }
+
     [TestCase("Story", 836045448953651L)]
     [TestCase("Veteran", 836045448953652L)]
     public async Task RecognizesChildrenOfNulBossKillsByIdInBothModes(string mode, long modeId)
     {
         // Use stand-in display names so only the log IDs can identify the area and bosses.
         var lines = new List<string> { Area("10:00:00.000", $"Test Area {{945872057663605}} 8 Player {mode} {{{modeId}}}") };
-        var bossIds = new[] { 4922389003501568L, 4932512241418240L, 4946380690817024L };
+        var bossIds = new[] { 4922389003501568L, 4932512241418240L, 4946333446176768L, 4946380690817024L };
         for (var i = 0; i < bossIds.Length; i++)
         {
             var target = $"Test NPC {{{bossIds[i]}}}:42";
             lines.Add(Event($"10:{i:00}:01.000", "EnterCombat {836045448945489}"));
             lines.Add(Hit($"10:{i:00}:02.000", target));
             lines.Add(Death($"10:{i:00}:03.000", target));
+            if (bossIds[i] == 4946333446176768L)
+                lines.Add(Death($"10:{i:00}:03.500", "Other NPC {4946329151209472}:43"));
             lines.Add(Event($"10:{i:00}:04.000", "ExitCombat {836045448945490}"));
         }
         File.WriteAllLines(Path.Combine(_logs, "combat_2026-11-06_10_00_00.txt"), lines);
 
         var fights = (await Service().RefreshAsync(_logs)).Single().Encounters;
-        Assert.That(fights.Select(fight => fight.BossName), Is.EqualTo(new[] { "Nul Acolyte", "Force Beast", "Last Daughter" }));
+        Assert.That(fights.Select(fight => fight.BossName), Is.EqualTo(new[] { "Nul Acolyte", "Force Beast", "Engine Antechamber", "Last Daughter" }));
         Assert.That(fights.All(fight => fight.EncounterName == "Children of Nul" && fight.ActivityType == "Operation" &&
             fight.PlayerCount == 8 && fight.Difficulty == mode && fight.Outcome == "Kill"), Is.True);
     }
