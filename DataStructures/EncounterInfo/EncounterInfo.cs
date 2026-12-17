@@ -56,6 +56,8 @@ namespace SWTORCombatParser.DataStructures.EncounterInfo
         public string BossName { get; set; }
         public long BossId { get; set; }
     }
+    public sealed record AreaAlias(string LogName, ulong LogId);
+
     public class EncounterInfo
     {
         private List<string> bossNames = new List<string>();
@@ -72,6 +74,7 @@ namespace SWTORCombatParser.DataStructures.EncounterInfo
             {
                 LogName = source.LogName,
                 LogId = source.LogId,
+                AreaAliases = source.AreaAliases,
                 Name = source.Name,
                 BossNames = source.BossNames,
                 BossIds = source.BossIds,
@@ -108,6 +111,7 @@ namespace SWTORCombatParser.DataStructures.EncounterInfo
         public EncounterType EncounterType { get; set; }
         public bool UseVeteranIdsForMaster { get; set; } = true;
         public string LogName { get; set; }
+        public AreaAlias[] AreaAliases { get; set; } = System.Array.Empty<AreaAlias>();
         public bool IsOpenWorld { get; set; }
         public ulong LogId { get; set; }
         public string NamePlus => GetNamePlus();

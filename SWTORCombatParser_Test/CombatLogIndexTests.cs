@@ -6,6 +6,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using System.Text.Json.Nodes;
 using NUnit.Framework;
+using SWTORCombatParser.DataStructures.EncounterInfo;
 using SWTORCombatParser.Model.LogIndex;
 using SWTORCombatParser.Model.LogParsing;
 
@@ -98,12 +99,43 @@ public class CombatLogIndexTests
         Assert.That(fight.Outcome, Is.EqualTo("Attempt"));
     }
 
-    [TestCase("Story", 836045448953651L)]
-    [TestCase("Veteran", 836045448953652L)]
-    public async Task RecognizesChildrenOfNulBossKillsByIdInBothModes(string mode, long modeId)
+    [Test, NonParallelizable]
+    public void EnigmaAreaEnteredSelectsChildrenOfNulInLiveParser()
+    {
+        var previous = CombatLogStateBuilder.CurrentState;
+        var encounters = EncounterLoader.SupportedEncounters;
+        try
+        {
+            System.Text.Encoding.RegisterProvider(System.Text.CodePagesEncodingProvider.Instance);
+            _7_0LogParsing.SetupRegex();
+            var date = new DateTime(2026, 12, 16);
+            CombatLogParser.SetParseDate(date);
+            CombatLogStateBuilder.ClearState();
+            EncounterLoader.SupportedEncounters = Newtonsoft.Json.JsonConvert.DeserializeObject<List<EncounterInfo>>(
+                File.ReadAllText(Path.Combine(_metadata, "RaidNames.json")));
+            LogIdFactory.AddIdsToEncounters(EncounterLoader.SupportedEncounters);
+            var line = Area("20:04:10.404", "The Enigma {945872057669684} 8 Player Story {836045448953651}") + " (he3000) <v7.0.0b>";
+            var log = CombatLogParser.ParseLine(line, 1, date);
+            var state = CombatLogStateBuilder.UpdateCurrentStateWithSingleLog(log, false);
+            var encounter = state.EncounterEnteredInfo.Values.Single();
+            Assert.That(encounter.Name, Is.EqualTo("Children of Nul"));
+            Assert.That(encounter.BossInfos, Has.Count.EqualTo(4));
+        }
+        finally
+        {
+            EncounterLoader.SupportedEncounters = encounters;
+            CombatLogStateBuilder.CurrentState = previous;
+        }
+    }
+
+    [TestCase("Story", 836045448953651L, 945872057663605L)]
+    [TestCase("Veteran", 836045448953652L, 945872057663605L)]
+    [TestCase("Story", 836045448953651L, 945872057669684L)]
+    [TestCase("Veteran", 836045448953652L, 945872057669684L)]
+    public async Task RecognizesChildrenOfNulBossKillsByIdInBothModes(string mode, long modeId, long areaId)
     {
         // Use stand-in display names so only the log IDs can identify the area and bosses.
-        var lines = new List<string> { Area("10:00:00.000", $"Test Area {{945872057663605}} 8 Player {mode} {{{modeId}}}") };
+        var lines = new List<string> { Area("10:00:00.000", $"Test Area {{{areaId}}} 8 Player {mode} {{{modeId}}}") };
         var bossIds = new[] { 4922389003501568L, 4932512241418240L, 4946333446176768L, 4946380690817024L };
         for (var i = 0; i < bossIds.Length; i++)
         {

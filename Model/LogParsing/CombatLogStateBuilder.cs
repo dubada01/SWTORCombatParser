@@ -47,11 +47,14 @@ namespace SWTORCombatParser.Model.LogParsing
         }
         private static void UpdateEncounterEntered(ParsedLogEntry log, bool liveLog)
         {
-            var knownEncounters = EncounterLoader.SupportedEncounters.Select(EncounterInfo.GetCopy);
-            var encounterInfos = knownEncounters.ToList();
-            if (encounterInfos.Select(r => r.LogName).Any(ln => log.LogLocation.Contains(ln)) || encounterInfos.Select(r => r.LogId).Any(ln => log.LogLocationId == ln && ln != 0))
+            var encounters = EncounterLoader.SupportedEncounters;
+            var match = log.LogLocationId == 0 ? null : encounters.FirstOrDefault(r =>
+                r.LogId == log.LogLocationId || r.AreaAliases.Any(a => a.LogId == log.LogLocationId));
+            match ??= encounters.FirstOrDefault(r => log.LogLocation.Contains(r.LogName) ||
+                r.AreaAliases.Any(a => log.LogLocation.Contains(a.LogName)));
+            if (match != null)
             {
-                var raidOfInterest = encounterInfos.First(r => log.LogLocation.Contains(r.LogName) || log.LogLocationId == r.LogId);
+                var raidOfInterest = EncounterInfo.GetCopy(match);
                 if (!raidOfInterest.IsPvpEncounter)
                 {
                     var intendedDifficulty = EncounterLoader.GetLeaderboardFriendlyDifficulty(log.LogDifficultyId);
