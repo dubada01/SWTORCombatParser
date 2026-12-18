@@ -1,4 +1,6 @@
+import base64
 import copy
+from unittest.mock import Mock
 import importlib.util
 from pathlib import Path
 import unittest
@@ -106,6 +108,49 @@ class ReconcileTests(unittest.TestCase):
         item["schemaVersion"] = 2
         with self.assertRaises(ValueError):
             publisher.reconcile(item, [], checksum)
+
+
+class SourceTests(unittest.TestCase):
+    def setUp(self):
+        self.sha = "a" * 40
+        self.item = release("2.11.2")
+        self.item["body"] = f"https://github.com/{publisher.REPOSITORY}/commit/{self.sha}"
+        self.github = Mock()
+
+    def configure(self, status="ahead", version="2.11.0"):
+        xml = f"<Project><PropertyGroup><VersionPrefix>{version}</VersionPrefix></PropertyGroup></Project>"
+        self.github.request.side_effect = [
+            {"sha": self.sha}, {"status": status}, {"content": base64.b64encode(xml.encode())}]
+
+    def test_linux_tag_accepts_windows_version_prefix_on_master(self):
+        self.configure()
+        publisher.verify_source(self.github, self.item)
+
+    def test_unmerged_source_rejected(self):
+        for status in ("behind", "diverged"):
+            self.configure(status)
+            with self.assertRaisesRegex(ValueError, "merged"):
+                publisher.verify_source(self.github, self.item)
+
+    def test_old_source_rejected_even_on_master(self):
+        self.configure("identical", "2.10.0")
+        with self.assertRaisesRegex(ValueError, "project version"):
+            publisher.verify_source(self.github, self.item)
+
+    def test_retargeted_tag_rejected(self):
+        self.configure()
+        self.item["body"] = self.item["body"].replace(self.sha, "b" * 40)
+        with self.assertRaisesRegex(ValueError, "build commit"):
+            publisher.verify_source(self.github, self.item)
+
+    def test_checks_new_and_unchanged_releases_but_spares_legacy(self):
+        check = Mock()
+        items = [release("2.5.1"), self.item]
+        first = publisher.reconcile(manifest(), items, checksum, check)
+        check.assert_called_once_with(self.item)
+        check.reset_mock()
+        publisher.reconcile(first, items, checksum, check)
+        check.assert_called_once_with(self.item)
 
 
 if __name__ == "__main__":
