@@ -1,9 +1,9 @@
 {
   "schemaVersion": 1,
-  "updatedAt": "2026-12-18T17:46:21.339961Z",
+  "updatedAt": "2026-12-18T18:18:15Z",
   "downloads": {
     "windows-store": {
-      "version": "2.7.0",
+      "version": "2.11.0",
       "url": "https://apps.microsoft.com/detail/9P63T6ZQMHBZ"
     },
     "windows-msi": {
