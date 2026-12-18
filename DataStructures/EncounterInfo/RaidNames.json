@@ -212,6 +212,22 @@
       "Lord Kanoth",
       "Lady Dominique~?~Lady Dominique|Watchdog"
     ]
+  },
+  {
+    "LogName": "Children of Nul",
+    "LogId": "945872057663605",
+    "AreaAliases": [
+      { "LogName": "The Enigma", "LogId": "945872057669684" }
+    ],
+    "Name": "Children of Nul",
+    "EncounterType": 1,
+    "UseVeteranIdsForMaster": false,
+    "BossNames": [
+      "Nul Acolyte",
+      "Force Beast",
+      "Engine Antechamber",
+      "Last Daughter"
+    ]
   }
 ]
 

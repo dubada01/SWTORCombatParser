@@ -12,9 +12,10 @@ namespace SWTORCombatParser.Model.CloudRaiding
     {
         public static async Task RecordCombatState(Combat combat)
         {
+            if (combat.IsReplay) return;
             if(!combat.WasBossKilled)
             { return; }
-            await API_Connection.TryAddBossEncounter(new GameEncounter
+            var report = new GameEncounter
             {
                 BossName = combat.EncounterBossDifficultyParts.Item1,
                 Difficulty = combat.EncounterBossDifficultyParts.Item3,
@@ -24,8 +25,10 @@ namespace SWTORCombatParser.Model.CloudRaiding
                 PlayerNames = combat.CharacterParticipants.Select(c=>c.Value.Name).ToList(),
                 EncounterName = combat.ParentEncounter.Name,
                 EncounterTimestamp = combat.StartTime.ToUniversalTime(),
-                Software_Version = Assembly.GetExecutingAssembly().GetName().Version?.ToString() ?? "Unknown Version"
-            });
+                Software_Version = Assembly.GetExecutingAssembly().GetName().Version?.ToString(3) ?? "Unknown Version"
+            };
+            ClientEncounterClock.Stamp(report, combat.EndTime);
+            await API_Connection.TryAddBossEncounter(report);
         }
 
         private static string GetClass(Entity c, DateTime startTime)

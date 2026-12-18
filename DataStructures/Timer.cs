@@ -202,6 +202,7 @@ namespace SWTORCombatParser.DataStructures
                 DontRefresh = DontRefresh,
                 AbilitiesThatRefresh = AbilitiesThatRefresh,
                 IsHot = IsHot,
+                IsBuiltInDot = IsBuiltInDot,
                 IsBuiltInDefensive = IsBuiltInDefensive,
                 IsBuiltInOffensive = IsBuiltInOffensive,
                 IsMechanic = IsMechanic,

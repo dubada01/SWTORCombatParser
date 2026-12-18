@@ -39,6 +39,8 @@ namespace SWTORCombatParser.Model.CloudRaiding
     public class GameEncounter
     {
         public DateTime EncounterTimestamp { get; set; }
+        public DateTime? ClientKilledAt { get; set; }
+        public int? UtcOffsetMinutes { get; set; }
         public string BossName { get; set; }
         public string Difficulty { get; set; }
         public string EncounterName { get; set; }
@@ -51,6 +53,8 @@ namespace SWTORCombatParser.Model.CloudRaiding
 
     public class TimeTrialLeaderboardEntry
     {
+        public string? RunId { get; set; }
+        public DateTime? EnteredAt { get; set; }
         public int Id { get; set; }
         public string BossFight { get; set; }
         public string PlayerName { get; set; }

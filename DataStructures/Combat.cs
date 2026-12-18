@@ -45,6 +45,9 @@ namespace SWTORCombatParser.DataStructures
     }
     public class Combat
     {
+        // Actual encounters are constructed after parsing, or when live combat starts.
+        // Keep that owner when a later background cache write overlaps a log change.
+        internal Guid CacheLogStateId { get; init; } = CombatLogStateBuilder.CurrentState.CacheIdentity;
         public Entity Initiator { get; set; }
     
         public Entity LocalPlayer => CharacterParticipants.FirstOrDefault(p => p.Value.IsLocalPlayer).Value;
@@ -60,8 +63,11 @@ namespace SWTORCombatParser.DataStructures
         public DateTime StartTime;
         public DateTime EndTime;
         public string LogFileName => AllLogs.Values.First(l => !string.IsNullOrEmpty(l.LogName)).LogName;
+        public bool IsReplay { get; set; }
         public double DurationOverride { get; set; }
-        public double DurationMS => DurationOverride == 0 ? (PhaseManager.SelectedPhases.Any() ? PhaseManager.PhaseDuration : (EndTime - StartTime).TotalMilliseconds) : DurationOverride;
+        private bool _hasPhaseDurationOverride;
+        public double DurationMS => DurationOverride != 0 || _hasPhaseDurationOverride
+            ? DurationOverride : (EndTime - StartTime).TotalMilliseconds;
         public int DurationSeconds => (int)Math.Round(DurationMS / 1000f);
 
 
@@ -82,37 +88,11 @@ namespace SWTORCombatParser.DataStructures
             {
                 if (BossKillOverride)
                     return true;
-                if (RequiredDeadTargetsForKill.Count > 0)
-                {
-                    if(BossInfo.IsOpenWorld)
-                    {
-                        // Check if all required targets are killed using efficient HashSet lookup
-                        var openWorldBosses = new HashSet<long>(RequiredDeadTargetsForKill);
-                        if(AllLogs.Values.Where(l => l.Effect.EffectId == _7_0LogParsing.DeathCombatId)
-                        .Select(l => l.Target.LogId).Any(kill => openWorldBosses.Contains(kill)))
-                        {
-                            return true;
-                        }
-                    }
-                    // Check if all required targets are killed using efficient HashSet lookup
-                    var killedTargetsSet = new HashSet<long>(RequiredDeadTargetsForKill);
-                    if (killedTargetsSet.IsSubsetOf(AllLogs.Values.Where(l => l.Effect.EffectId == _7_0LogParsing.DeathCombatId)
-                        .Select(l => l.Target.LogId)))
-                    {
-                        return true;
-                    }
-                }
-
-                if (RequiredAbilityForKill != 0)
-                {
-                    // Check if at least one log contains the required ability
-                    if (AllLogs.Values.Any(l => l.AbilityId == RequiredAbilityForKill))
-                    {
-                        return true;
-                    }
-                }
-
-                return false;
+                if (BossInfo == null)
+                    return false;
+                return (RequiredDeadTargetsForKill.Count > 0 && BossInfo.HasRequiredDeaths(AllLogs.Values
+                    .Where(log => log.Effect.EffectId == _7_0LogParsing.DeathCombatId).Select(log => log.Target.LogId).ToHashSet())) ||
+                    (RequiredAbilityForKill != 0 && AllLogs.Values.Any(log => log.AbilityId == RequiredAbilityForKill));
             }
         }
         public ConcurrentDictionary<long,ParsedLogEntry> AllLogs { get; set; } = new();
@@ -120,7 +100,8 @@ namespace SWTORCombatParser.DataStructures
 
         public ConcurrentQueue<ParsedLogEntry> GetLogsInvolvingEntity(Entity e)
         {
-            if (string.IsNullOrEmpty(e.Name) || !LogsInvolvingEntity.TryGetValue(e.LogId, out var entity))
+            // Some encounter actors have a valid ID but no display name.
+            if (!LogsInvolvingEntity.TryGetValue(e.LogId, out var entity))
             {
                 return new ConcurrentQueue<ParsedLogEntry>();
             }
@@ -346,50 +327,35 @@ namespace SWTORCombatParser.DataStructures
         }
         public Dictionary<Entity, ConcurrentQueue<ParsedLogEntry>> GetBySource(IEnumerable<ParsedLogEntry> logsToCheck)
         {
-                var returnDict = new Dictionary<Entity, ConcurrentQueue<ParsedLogEntry>>();
-                var distinctSources = logsToCheck.Select(l => l.Source).Where(v => v.Name != null)
-                    .DistinctBy(e => e.LogId);
-                foreach (var source in distinctSources)
-                {
-                    returnDict[source] = new ConcurrentQueue<ParsedLogEntry>(logsToCheck.Where(l => l.Source.LogId == source.LogId));
-                }
-
-                return returnDict;
-            
+            var result = new Dictionary<Entity, ConcurrentQueue<ParsedLogEntry>>();
+            foreach (var group in logsToCheck.Where(l => l.Source != null).GroupBy(l => l.Source.LogId))
+            {
+                var source = group.Select(l => l.Source).FirstOrDefault(e => e.Name != null);
+                if (source != null)
+                    result[source] = new ConcurrentQueue<ParsedLogEntry>(group);
+            }
+            return result;
         }
         public Dictionary<Entity, ConcurrentQueue<ParsedLogEntry>> GetByTargetName(IEnumerable<ParsedLogEntry> logsToCheck)
         {
-                var returnDict = new Dictionary<Entity, ConcurrentQueue<ParsedLogEntry>>();
-                var distinctTargets = logsToCheck.Select(l => l.Target).Where(v => v.Name != null)
-                    .DistinctBy(e => e.Name);
-                foreach (var target in distinctTargets)
-                {
-                    returnDict[target] = new ConcurrentQueue<ParsedLogEntry>(logsToCheck.Where(l => l.Target.Name == target.Name));
-                }
-
-                return returnDict;
+            var result = new Dictionary<Entity, ConcurrentQueue<ParsedLogEntry>>();
+            foreach (var group in logsToCheck.Where(l => l.Target?.Name != null).GroupBy(l => l.Target.Name))
+                result[group.First().Target] = new ConcurrentQueue<ParsedLogEntry>(group);
+            return result;
         }
         public Dictionary<Entity, ConcurrentQueue<ParsedLogEntry>> GetBySourceName(IEnumerable<ParsedLogEntry> logsToCheck)
         {
-            var returnDict = new Dictionary<Entity, ConcurrentQueue<ParsedLogEntry>>();
-            var distinctSources = logsToCheck.Select(l => l.Source).Where(v => v.Name != null).DistinctBy(e => e.Name);
-            foreach (var source in distinctSources)
-            {
-                returnDict[source] = new ConcurrentQueue<ParsedLogEntry>(logsToCheck.Where(l => l.Source.Name == source.Name));
-            }
-            return returnDict;
+            var result = new Dictionary<Entity, ConcurrentQueue<ParsedLogEntry>>();
+            foreach (var group in logsToCheck.Where(l => l.Source?.Name != null).GroupBy(l => l.Source.Name))
+                result[group.First().Source] = new ConcurrentQueue<ParsedLogEntry>(group);
+            return result;
         }
         public Dictionary<string, ConcurrentQueue<ParsedLogEntry>> GetByAbility(IEnumerable<ParsedLogEntry> logsToCheck)
         {
-                var returnDict = new Dictionary<string, ConcurrentQueue<ParsedLogEntry>>();
-                var distinctAbilities = logsToCheck.Select(l => l.Ability).Distinct();
-                foreach (var ability in distinctAbilities)
-                {
-                    returnDict[ability] = new ConcurrentQueue<ParsedLogEntry>(logsToCheck.Where(l => l.Ability == ability));
-                }
-
-                return returnDict;
-            
+            var result = new Dictionary<string, ConcurrentQueue<ParsedLogEntry>>();
+            foreach (var group in logsToCheck.Where(l => l.Ability != null).GroupBy(l => l.Ability))
+                result[group.Key] = new ConcurrentQueue<ParsedLogEntry>(group);
+            return result;
         }
         public Dictionary<RichAbility, ConcurrentQueue<ParsedLogEntry>> GetByAbilityRich(ConcurrentQueue<ParsedLogEntry> logsToCheck)
         {
@@ -601,6 +567,7 @@ namespace SWTORCombatParser.DataStructures
         public ConcurrentDictionary<Entity, double> AverageCleanseSpeed = new();
         public ConcurrentDictionary<Entity, double> TotalCleanses = new();
         public ConcurrentDictionary<Entity, List<DateTime>> BigDamageTimestamps = new();
+        internal Dictionary<Entity, CombatMetaDataParse.DamageWindow> DamageWindows { get; } = new();
         public ConcurrentDictionary<Entity, double> TotalSheildAndAbsorb = new();
         public ConcurrentDictionary<Entity, double> TotalEstimatedAvoidedDamage = new();
         public Dictionary<Entity, double> CritPercent => OutgoingDamageLogs.ToDictionary(kvp => kvp.Key, kvp => (OutgoingHealingLogs[kvp.Key].Count(d => d.Value.WasCrit) + kvp.Value.Count(d => d.Value.WasCrit)) / (double)(kvp.Value.Count() + OutgoingHealingLogs[kvp.Key].Count()));
@@ -703,11 +670,12 @@ namespace SWTORCombatParser.DataStructures
 
             if (!phaseLogs.Any())
                 return new Combat();
-            var duration = phases.Sum(p => ((p.Value.PhaseEnd == DateTime.MinValue ? CombatIdentifier.CurrentCombat.EndTime : p.Value.PhaseEnd) - p.Value.PhaseStart).TotalSeconds);
-            var phaseCombat = CombatIdentifier.GenerateCombatSnapshotFromLogs(phaseLogs,combatEndUpdate:true);
-            var tempDuration = duration * 1000;
-            if (tempDuration < phaseCombat.DurationMS)
-                phaseCombat.DurationOverride = tempDuration;
+            var duration = phases.Sum(p => ((p.Value.PhaseEnd == DateTime.MinValue ? EndTime : p.Value.PhaseEnd) - p.Value.PhaseStart).TotalMilliseconds);
+            // Scope duration belongs to this copy, including sparse/disjoint phase
+            // intervals and explicit zero-length selections. A UI phase selection
+            // must never change the duration or live rates of unrelated combats.
+            var phaseCombat = new Combat { DurationOverride = duration, _hasPhaseDurationOverride = true };
+            CombatIdentifier.GenerateCombatFromLogs(phaseLogs, combatShell: phaseCombat, combatEndUpdate: true);
             return phaseCombat;
         }
     }

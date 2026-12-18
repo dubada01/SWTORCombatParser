@@ -32,14 +32,14 @@ namespace SWTORCombatParser.Model.LogParsing
                 CurrentState.CurrentLocation = log.Effect.EffectName;
                 CurrentState.LogVersion = LogVersion.NextGen;
             }
-            UpdatePlayerDeathState(log);
+            UpdatePlayerDeathState(CurrentState, log);
             UpdateEnemyDeathState(log);
             SetCharacterPositions(log);
 
             if (log.Effect.EffectType == EffectType.DisciplineChanged)
-                UpdatePlayerClassState(log, liveLog);
+                UpdatePlayerClassState(CurrentState, log, liveLog);
             if (log.Effect.EffectType == EffectType.TargetChanged)
-                UpdatePlayerTargets(log);
+                UpdatePlayerTargets(CurrentState, log);
             if (log.LogLocation != null)
                 UpdateEncounterEntered(log, liveLog);
             UpdateCombatModifierState(log);
@@ -47,11 +47,14 @@ namespace SWTORCombatParser.Model.LogParsing
         }
         private static void UpdateEncounterEntered(ParsedLogEntry log, bool liveLog)
         {
-            var knownEncounters = EncounterLoader.SupportedEncounters.Select(EncounterInfo.GetCopy);
-            var encounterInfos = knownEncounters.ToList();
-            if (encounterInfos.Select(r => r.LogName).Any(ln => log.LogLocation.Contains(ln)) || encounterInfos.Select(r => r.LogId).Any(ln => log.LogLocationId == ln && ln != 0))
+            var encounters = EncounterLoader.SupportedEncounters;
+            var match = log.LogLocationId == 0 ? null : encounters.FirstOrDefault(r =>
+                r.LogId == log.LogLocationId || r.AreaAliases.Any(a => a.LogId == log.LogLocationId));
+            match ??= encounters.FirstOrDefault(r => log.LogLocation.Contains(r.LogName) ||
+                r.AreaAliases.Any(a => log.LogLocation.Contains(a.LogName)));
+            if (match != null)
             {
-                var raidOfInterest = encounterInfos.First(r => log.LogLocation.Contains(r.LogName) || log.LogLocationId == r.LogId);
+                var raidOfInterest = EncounterInfo.GetCopy(match);
                 if (!raidOfInterest.IsPvpEncounter)
                 {
                     var intendedDifficulty = EncounterLoader.GetLeaderboardFriendlyDifficulty(log.LogDifficultyId);
@@ -88,22 +91,23 @@ namespace SWTORCombatParser.Model.LogParsing
 
             }
         }
-        private static void UpdatePlayerDeathState(ParsedLogEntry log)
+        internal static void UpdatePlayerDeathState(LogState state, ParsedLogEntry log)
         {
             if (!log.Target.IsCharacter)
                 return;
             var player = log.Target;
-            if (CurrentState.PlayerDeathChangeInfo.Keys.All(k => k.Id != player.Id))
+            if (!state.PlayerDeathChangeInfo.ContainsKey(player) &&
+                state.PlayerDeathChangeInfo.Keys.All(k => k.Id != player.Id))
             {
-                CurrentState.PlayerDeathChangeInfo[player] = new ConcurrentDictionary<DateTime, bool>
+                state.PlayerDeathChangeInfo[player] = new ConcurrentDictionary<DateTime, bool>
                 {
                     [log.TimeStamp] = false
                 };
             }
             if (log.Effect.EffectId == _7_0LogParsing.DeathCombatId)
-                CurrentState.PlayerDeathChangeInfo[player][log.TimeStamp] = true;
+                state.PlayerDeathChangeInfo[player][log.TimeStamp] = true;
             if (log.Effect.EffectId == _7_0LogParsing.RevivedCombatId)
-                CurrentState.PlayerDeathChangeInfo[player][log.TimeStamp] = false;
+                state.PlayerDeathChangeInfo[player][log.TimeStamp] = false;
         }
         private static void UpdateEnemyDeathState(ParsedLogEntry log)
         {
@@ -115,7 +119,8 @@ namespace SWTORCombatParser.Model.LogParsing
         {
             if (e.IsCharacter)
                 return;
-            if (CurrentState.EnemyDeathChangeInfo.Keys.All(k => k.Id != e.Id))
+            if (!CurrentState.EnemyDeathChangeInfo.ContainsKey(e) &&
+                CurrentState.EnemyDeathChangeInfo.Keys.All(k => k.Id != e.Id))
             {
                 CurrentState.EnemyDeathChangeInfo[e] = new ConcurrentDictionary<DateTime, bool>
                 {
@@ -125,25 +130,25 @@ namespace SWTORCombatParser.Model.LogParsing
             if (log.Effect.EffectId == _7_0LogParsing.DeathCombatId && log.Target == e)
                 CurrentState.EnemyDeathChangeInfo[e][log.TimeStamp] = true;
         }
-        private static void UpdatePlayerClassState(ParsedLogEntry parsedLine, bool realTime)
+        internal static void UpdatePlayerClassState(LogState state, ParsedLogEntry parsedLine, bool realTime)
         {
             if (!parsedLine.Source.IsCharacter)
                 return;
-            if (!CurrentState.PlayerClassChangeInfo.ContainsKey(parsedLine.Source))
-                CurrentState.PlayerClassChangeInfo[parsedLine.Source] = new ConcurrentDictionary<DateTime, SWTORClass>();
+            if (!state.PlayerClassChangeInfo.ContainsKey(parsedLine.Source))
+                state.PlayerClassChangeInfo[parsedLine.Source] = new ConcurrentDictionary<DateTime, SWTORClass>();
 
             if (parsedLine.Error == ErrorType.IncompleteLine)
                 return;
-            CurrentState.PlayerClassChangeInfo[parsedLine.Source][parsedLine.TimeStamp] = parsedLine.SourceInfo.Class;
+            state.PlayerClassChangeInfo[parsedLine.Source][parsedLine.TimeStamp] = parsedLine.SourceInfo.Class;
             if (parsedLine.Source.IsLocalPlayer && realTime)
                 PlayerDiciplineChanged.InvokeSafely(parsedLine.Source, parsedLine.SourceInfo.Class);
         }
-        private static void UpdatePlayerTargets(ParsedLogEntry log)
+        internal static void UpdatePlayerTargets(LogState state, ParsedLogEntry log)
         {
-            var dictToUse = CurrentState.PlayerTargetsInfo;
+            var dictToUse = state.PlayerTargetsInfo;
             if (!log.Source.IsCharacter)
             {
-                dictToUse = CurrentState.EnemyTargetsInfo;
+                dictToUse = state.EnemyTargetsInfo;
             }
             if (!dictToUse.ContainsKey(log.Source))
                 dictToUse[log.Source] = new ConcurrentDictionary<DateTime, EntityInfo>();
@@ -161,31 +166,56 @@ namespace SWTORCombatParser.Model.LogParsing
             if (!string.IsNullOrEmpty(log.Source.Name))
                 CurrentState.CurrentCharacterPositions[log.Source] = log.SourceInfo.Position;
         }
-        private static CombatModifier GetModifierInScope(ConcurrentDictionary<Guid, CombatModifier> mods, ParsedLogEntry parsedLine)
+        private static CombatModifier GetModifierInScope(ConcurrentDictionary<Guid, CombatModifier> mods, ParsedLogEntry parsedLine, out Guid modifierId,
+            bool matchAnySource = false)
         {
             // Store the parsedLine properties in local variables if they are used multiple times.
             var parsedTarget = parsedLine.Target;
             var parsedSource = parsedLine.Source;
-            var isSourceNameEmpty = string.IsNullOrEmpty(parsedSource.Name);
+            var isSourceNameEmpty = matchAnySource || string.IsNullOrEmpty(parsedSource.Name);
+            CombatModifier closest = null;
+            modifierId = default;
 
             foreach (var kvp in mods)
             {
                 var mod = kvp.Value;
 
-                // Now we only have one if-statement with all the conditions.
                 if (!mod.Complete &&
                     mod.Target == parsedTarget &&
                     (mod.Source == parsedSource || isSourceNameEmpty))
                 {
-                    return mod;
+                    if (!isSourceNameEmpty)
+                    {
+                        modifierId = kvp.Key;
+                        return mod;
+                    }
+
+                    // Missing-source removals/charge changes cannot identify an old
+                    // caster instance. Use the latest application on this target, not
+                    // random Guid dictionary order, which can close a previous pull's
+                    // unremoved effect and make it appear throughout later combats.
+                    if (mod.StartTime > parsedLine.TimeStamp)
+                        continue;
+                    if (closest == null || mod.StartTime > closest.StartTime ||
+                        (mod.StartTime == closest.StartTime &&
+                         (mod.Source.Id < closest.Source.Id ||
+                          (mod.Source.Id == closest.Source.Id && mod.Source.LogId < closest.Source.LogId))))
+                    {
+                        closest = mod;
+                        modifierId = kvp.Key;
+                    }
                 }
             }
 
-            // If no modifier is found that matches the criteria, return null.
-            return null;
+            return closest;
         }
         private static void UpdateCombatModifierState(ParsedLogEntry parsedLine)
         {
+            if (CurrentState.UnknownRemovalTimestamp != parsedLine.TimeStamp)
+            {
+                CurrentState.UnknownSourceRemovals.Clear();
+                CurrentState.UnknownRemovalTimestamp = parsedLine.TimeStamp;
+            }
             if (parsedLine.Error == ErrorType.IncompleteLine ||
                 parsedLine.Effect.EffectType == EffectType.AbsorbShield ||
                 parsedLine.Effect.EffectId == _7_0LogParsing._damageEffectId ||
@@ -196,12 +226,18 @@ namespace SWTORCombatParser.Model.LogParsing
                 parsedLine.Effect.EffectType != EffectType.ModifyCharges)
                 return;
             var effectId = parsedLine.Effect.EffectId;
-            if (!CurrentState.Modifiers.ContainsKey(effectId))
+            if (!CurrentState.Modifiers.TryGetValue(effectId, out var mods))
             {
-                CurrentState.Modifiers[effectId] = new ConcurrentDictionary<Guid, CombatModifier>();
+                mods = new ConcurrentDictionary<Guid, CombatModifier>();
+                CurrentState.Modifiers[effectId] = mods;
             }
-            var mods = CurrentState.Modifiers[effectId];
-            var modifierOfInterest = GetModifierInScope(mods, parsedLine);
+            if (!CurrentState.ActiveModifiers.TryGetValue(effectId, out var activeMods))
+            {
+                // Also support a state whose modifier history was populated before its first update.
+                activeMods = new ConcurrentDictionary<Guid, CombatModifier>(mods.Where(pair => !pair.Value.Complete));
+                CurrentState.ActiveModifiers[effectId] = activeMods;
+            }
+            var modifierOfInterest = GetModifierInScope(activeMods, parsedLine, out var modifierId);
 
             if (parsedLine.Effect.EffectType == EffectType.Apply)
             {
@@ -209,13 +245,13 @@ namespace SWTORCombatParser.Model.LogParsing
                 {
                     modifierOfInterest.StopTime = parsedLine.TimeStamp;
                     modifierOfInterest.Complete = true;
+                    activeMods.TryRemove(modifierId, out _);
                 }
 
-                ulong koltoShellsId = 985226842996736;
-                ulong traumaProbeId = 999516199190528;
-                List<ulong> longRunningHotIds = new List<ulong>() { koltoShellsId, traumaProbeId };
-                int charges = longRunningHotIds.Contains(effectId) ? 7 : (int)parsedLine.Value.DblValue == 0 ? 1 : (int)parsedLine.Value.DblValue;
-                mods[Guid.NewGuid()] = new CombatModifier()
+                const ulong koltoShellsId = 985226842996736;
+                const ulong traumaProbeId = 999516199190528;
+                int charges = effectId == koltoShellsId || effectId == traumaProbeId ? 7 : (int)parsedLine.Value.DblValue == 0 ? 1 : (int)parsedLine.Value.DblValue;
+                var newModifier = new CombatModifier()
                 {
                     Name = parsedLine.ModifierEffectName,
                     EffectName = parsedLine.Effect.EffectName,
@@ -229,6 +265,9 @@ namespace SWTORCombatParser.Model.LogParsing
                             { parsedLine.TimeStamp, charges}
                         }
                 };
+                var newModifierId = Guid.NewGuid();
+                mods[newModifierId] = newModifier;
+                activeMods[newModifierId] = newModifier;
             }
             if (parsedLine.Effect.EffectType == EffectType.ModifyCharges)
             {
@@ -239,10 +278,36 @@ namespace SWTORCombatParser.Model.LogParsing
             }
             if (parsedLine.Effect.EffectType == EffectType.Remove)
             {
+                var unknownSource = string.IsNullOrEmpty(parsedLine.Source.Name);
+                if (modifierOfInterest == null && !unknownSource &&
+                    CurrentState.UnknownSourceRemovals.TryGetValue(effectId, out var previousUnknownRemovals))
+                {
+                    var previousIndex = previousUnknownRemovals.FindIndex(modifier =>
+                        modifier.Source == parsedLine.Source && modifier.Target == parsedLine.Target);
+                    if (previousIndex >= 0)
+                    {
+                        // An earlier unknown removal provisionally claimed this caster.
+                        // The explicit event now owns that closure; reassign the unknown
+                        // event to another active instance at this same timestamp.
+                        previousUnknownRemovals.RemoveAt(previousIndex);
+                        modifierOfInterest = GetModifierInScope(activeMods, parsedLine, out modifierId, matchAnySource: true);
+                        unknownSource = true;
+                    }
+                }
                 if (modifierOfInterest != null)
                 {
                     modifierOfInterest.StopTime = parsedLine.TimeStamp;
                     modifierOfInterest.Complete = true;
+                    activeMods.TryRemove(modifierId, out _);
+                    if (unknownSource)
+                    {
+                        if (!CurrentState.UnknownSourceRemovals.TryGetValue(effectId, out var unknownRemovals))
+                        {
+                            unknownRemovals = new List<CombatModifier>();
+                            CurrentState.UnknownSourceRemovals[effectId] = unknownRemovals;
+                        }
+                        unknownRemovals.Add(modifierOfInterest);
+                    }
                 }
             }
 

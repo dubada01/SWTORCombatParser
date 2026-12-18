@@ -20,7 +20,7 @@ namespace SWTORCombatParser.ViewModels.Overlays
         private double relativeLength;
         private double _value;
         private double _secondaryValue;
-        private int leaderboardRank;
+        private int? leaderboardRank;
         private double defaultBarHeight = 25;
         private double defaultFontSize = 13;
         private double defaultValueWidth = 60;
@@ -59,15 +59,17 @@ namespace SWTORCombatParser.ViewModels.Overlays
         public SolidColorBrush BarOutline => IsLeaderboardValue ? new SolidColorBrush(Brushes.WhiteSmoke.Color) : new SolidColorBrush(Brushes.Transparent.Color);
         public bool AddSecondayToValue { get; set; }
         public bool FlipSecondaryAndPrimaryBars { get; set; }
+        public OverlayType BarType => FlipSecondaryAndPrimaryBars ? SecondaryType : Type;
+        public OverlayType SecondaryBarType => FlipSecondaryAndPrimaryBars ? Type : SecondaryType;
         public Entity Player { get; set; }
         public bool RankIsPersonalRecord { get; set; }
         public double LeaderboardSeperationDistance => (SizeScalar * 2);
         public string LeaderboardRank
         {
-            get => leaderboardRank == 0 ? "" : leaderboardRank.ToString();
+            get => leaderboardRank?.ToString() ?? "";
             set
             {
-                leaderboardRank = int.Parse(value);
+                leaderboardRank = int.TryParse(value, out var rank) ? rank : null;
                 OnPropertyChanged();
             }
         }
@@ -83,7 +85,7 @@ namespace SWTORCombatParser.ViewModels.Overlays
         }
         public double RelativeLength
         {
-            get => double.IsNaN(relativeLength) ? 0 : relativeLength;
+            get => relativeLength;
             set
             {
                 if (Type == OverlayType.HealReactionTime)
@@ -91,39 +93,22 @@ namespace SWTORCombatParser.ViewModels.Overlays
                 if (Type == OverlayType.HealReactionTimeRatio)
                     valueStringFormat = "0.###";
 
-                if (double.IsNaN(relativeLength) || double.IsInfinity(relativeLength) || Value + SecondaryValue <= 0 || TotalValue == "0" || TotalValue.Contains('-'))
+                var primary = PrimaryContribution;
+                var secondary = SecondaryContribution;
+                var largest = Math.Max(primary, secondary);
+                if (!double.IsFinite(value) || value <= 0 || largest == 0)
                 {
                     SetBarToZero();
                     return;
                 }
-                relativeLength = value;
-                if (SecondaryType != OverlayType.None)
-                {
-                    var primaryFraction = Value / double.Parse(TotalValue, NumberStyles.AllowThousands | NumberStyles.Float, CultureInfo.InvariantCulture);
-                    var secondaryFraction = SecondaryValue / double.Parse(TotalValue, NumberStyles.AllowThousands | NumberStyles.Float, CultureInfo.InvariantCulture);
-                    if (!FlipSecondaryAndPrimaryBars)
-                    {
-                        BarWidth = new GridLength(relativeLength * primaryFraction, GridUnitType.Star);
-                        SecondaryBarWidth = new GridLength(relativeLength * secondaryFraction, GridUnitType.Star);
-                        RemainderWidth = new GridLength(1 - relativeLength, GridUnitType.Star);
-                    }
-                    else
-                    {
-                        var cachedPrimary = Type;
-                        Type = SecondaryType;
-                        SecondaryType = cachedPrimary;
-
-                        BarWidth = new GridLength(relativeLength * secondaryFraction, GridUnitType.Star);
-                        SecondaryBarWidth = new GridLength(relativeLength * primaryFraction, GridUnitType.Star);
-                        RemainderWidth = new GridLength(1 - relativeLength, GridUnitType.Star);
-                    }
-                }
-                else
-                {
-                    BarWidth = new GridLength(relativeLength, GridUnitType.Star);
-                    SecondaryBarWidth = new GridLength(0, GridUnitType.Star);
-                    RemainderWidth = new GridLength(1 - relativeLength, GridUnitType.Star);
-                }
+                relativeLength = Math.Min(value, 1);
+                // Scale before adding so even two very large finite contributions fit.
+                var primaryShare = primary / largest;
+                var primaryWidth = relativeLength * primaryShare / (primaryShare + secondary / largest);
+                var secondaryWidth = relativeLength - primaryWidth;
+                BarWidth = new GridLength(FlipSecondaryAndPrimaryBars ? secondaryWidth : primaryWidth, GridUnitType.Star);
+                SecondaryBarWidth = new GridLength(FlipSecondaryAndPrimaryBars ? primaryWidth : secondaryWidth, GridUnitType.Star);
+                RemainderWidth = new GridLength(1 - relativeLength, GridUnitType.Star);
                 OnPropertyChanged("SecondaryBarWidth");
                 OnPropertyChanged("RemainderWidth");
                 OnPropertyChanged("BarWidth");
@@ -168,7 +153,10 @@ namespace SWTORCombatParser.ViewModels.Overlays
         }
         public string TotalValue => TrueValue.ToString(valueStringFormat, CultureInfo.InvariantCulture);
         public double TrueValue => GetTotalValue();
-        public double OrderingValue => Value + SecondaryValue;
+        private double PrimaryContribution => double.IsFinite(Value) ? Math.Max(0, Value) : 0;
+        private double SecondaryContribution => SecondaryType != OverlayType.None && double.IsFinite(SecondaryValue)
+            ? Math.Max(0, SecondaryValue) : 0;
+        public double OrderingValue => Math.Min(double.MaxValue, PrimaryContribution + SecondaryContribution);
         private double GetTotalValue()
         {
             var total = Value;
@@ -187,10 +175,10 @@ namespace SWTORCombatParser.ViewModels.Overlays
         }
         private void UpdateColor(OverlayType type)
         {
-            if (type == Type)
-                OnPropertyChanged("Type");
-            if (type == SecondaryType)
-                OnPropertyChanged("SecondaryType");
+            if (type == BarType)
+                OnPropertyChanged(nameof(BarType));
+            if (type == SecondaryBarType)
+                OnPropertyChanged(nameof(SecondaryBarType));
             OnPropertyChanged("DataContext");
         }
         public OverlayType Type { get; set; }

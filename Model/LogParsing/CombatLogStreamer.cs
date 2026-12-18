@@ -4,6 +4,7 @@ using SWTORCombatParser.Utilities;
 using SWTORCombatParser.ViewModels.Timers;
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.IO;
 using System.Linq;
 using System.Text;
@@ -35,15 +36,29 @@ namespace SWTORCombatParser.Model.LogParsing
         public event Action<double> NewLogTimeOffsetMs = delegate { };
         public event Action<double> NewTotalTimeOffsetMs = delegate { };
         public event Action<string> ErrorParsingLogs = delegate { };
+        public event Action LogFileRotated = delegate { };
 
         private static bool _isInCombat = false;
         private bool _isWaitingForExitCombatTimout;
 
+        private byte[]? _cursorAnchor;
+        private WindowsLogIdentity? _fileIdentity;
+        private bool _loadPending;
+        private DateTime? _parseDate;
         private int numberOfProcessedLines = 0;
         private string _logToMonitor;
-        private bool _monitorLog;
+        private readonly object _monitoringLock = new();
+        private Task _monitoringTask = Task.CompletedTask;
+        private int _monitoringVersion;
+        private bool _followNewestLog = true;
         private long _numberOfProcessedBytes = 0;
+        private string? _pendingMalformedLine;
+        private long _pendingMalformedOffset;
+        private long _pendingMalformedSince;
+        private static readonly TimeSpan MalformedTailRetryWindow = TimeSpan.FromSeconds(3);
         private List<ParsedLogEntry> _currentCombatLogs = new List<ParsedLogEntry>();
+        private readonly List<ParsedLogEntry> _pendingLiveLogs = new List<ParsedLogEntry>();
+        private readonly object _combatLock = new object();
         private List<ParsedLogEntry> _waitingForExitCombatTimeout = new List<ParsedLogEntry>();
         private DateTime _currentCombatStartTime;
         private DateTime _lastUpdateTime;
@@ -69,85 +84,188 @@ namespace SWTORCombatParser.Model.LogParsing
         public void MonitorLog(string logToMonitor)
         {
             Logging.LogInfo("Starting live monitor of log - " + logToMonitor);
-            Task.Run(() =>
+            StartParsing(logToMonitor, true);
+        }
+
+        public Task MonitorReplayAsync(string log, DateTime parseDate, CancellationToken cancellationToken)
+        {
+            if (!DebugFeatures.LogReplayEnabled) throw new InvalidOperationException("Log replay is available only in Debug builds.");
+            var ready = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            StartParsing(log, true, false, ready, parseDate);
+            return ready.Task.WaitAsync(cancellationToken);
+        }
+
+        private void StartParsing(string log, bool monitor, bool followNewestLog = true,
+            TaskCompletionSource? ready = null, DateTime? parseDate = null)
+        {
+            lock (_monitoringLock)
             {
-                try
+                var version = Interlocked.Increment(ref _monitoringVersion);
+                _monitoringTask = _monitoringTask.ContinueWith(previous =>
                 {
-                    ResetMonitoring();
-                    _logToMonitor = logToMonitor;
-                    ParseExisitingLogs();
-                    LoadingWindowFactory.HideLoading();
-                    _monitorLog = true;
-                    PollForUpdates();
-                }
-                catch (Exception e)
-                {
-                    LoadingWindowFactory.HideLoading();
-                    Logging.LogError("Error during log monitoring: " + e.Message);
-                    _monitorLog = false;
-                    _currentCombatLogs.Clear();
-                    ErrorParsingLogs.InvokeSafely(JsonConvert.SerializeObject(e));
-                }
-            });
+                    _ = previous.Exception;
+                    if (version != Volatile.Read(ref _monitoringVersion))
+                    {
+                        ready?.TrySetCanceled();
+                        return;
+                    }
+                    try
+                    {
+                        ResetMonitoring();
+                        _logToMonitor = log;
+                        _followNewestLog = followNewestLog;
+                        _parseDate = parseDate;
+                        if (monitor)
+                        {
+                            _loadPending = true;
+                            PollForUpdates(version, ready);
+                            ready?.TrySetCanceled();
+                        }
+                        else
+                        {
+                            ParseExisitingLogs(false, parseDate);
+                            LoadingWindowFactory.HideLoading();
+                        }
+                    }
+                    catch (Exception e)
+                    {
+                        ready?.TrySetException(e);
+                        LoadingWindowFactory.HideLoading();
+                        Logging.LogError("Error during log monitoring: " + e.Message);
+                        _currentCombatLogs.Clear();
+                        ErrorParsingLogs.InvokeSafely(JsonConvert.SerializeObject(e));
+                    }
+                }, CancellationToken.None, TaskContinuationOptions.None, TaskScheduler.Default);
+            }
         }
 
         public void ParseCompleteLog(string log)
         {
             Logging.LogInfo("Loading existing log - " + log);
-            ResetMonitoring();
-            _logToMonitor = log;
-            Task.Run(ParseExisitingLogs);
+            StartParsing(log, false);
         }
 
-        private void ParseExisitingLogs()
+        private void ParseExisitingLogs(bool deferIncompleteTail, DateTime? parseDate = null)
         {
-            HistoricalLogsStarted.InvokeSafely();
+            LogLoadDiagnostics.Start(_logToMonitor);
+            using var loadTiming = LogLoadDiagnostics.Measure("Historical load pipeline");
             var file = CombatLogLoader.LoadSpecificLog(_logToMonitor);
-            CombatLogParser.SetParseDate(file.Time);
-            var currentLogs = CombatLogParser.ParseAllLines(file, true);
-            numberOfProcessedLines = currentLogs.Count;
+            CombatLogParser.SetParseDate(parseDate ?? file.Time);
+            List<ParsedLogEntry> currentLogs;
+            using (file.Data)
+            {
+                HistoricalLogsStarted.InvokeSafely();
+                using var parseTiming = LogLoadDiagnostics.Measure("Read, parse and build log state");
+                currentLogs = CombatLogParser.ParseAllLines(file, true, out _numberOfProcessedBytes, out numberOfProcessedLines, deferIncompleteTail);
+                _fileEncoding = file.Data.CurrentEncoding;
+                if (deferIncompleteTail && file.Data.BaseStream is FileStream stream)
+                {
+                    _cursorAnchor = ReadAnchor(stream, _numberOfProcessedBytes);
+                    _fileIdentity = WindowsLogIdentity.Read(stream);
+                }
+            }
             Logging.LogInfo("Found " + currentLogs.Count + " log entries in " + _logToMonitor);
-            // Single-pass, no extra array
-            long total = 0;
-            foreach (var log in currentLogs)
-                total += log.LogBytes + 2;
-            _numberOfProcessedBytes = total;
             Logging.LogInfo("Processed " + _numberOfProcessedBytes + " bytes of data in " + _logToMonitor);
             ParseHistoricalLog(currentLogs);
-            if(currentLogs.Count > 0)
-                EncounterTimerTrigger.SetPvpStateAfterHistorical(currentLogs.Last().TimeStamp);
+            _mostRecentLogTime = currentLogs.Where(l => l.Error != ErrorType.IncompleteLine).Select(l => l.TimeStamp).DefaultIfEmpty(DateTime.MinValue).Max();
+            if (_mostRecentLogTime != DateTime.MinValue)
+            {
+                _7_0LogParsing.SetStartDate(_mostRecentLogTime);
+                EncounterTimerTrigger.SetPvpStateAfterHistorical(_mostRecentLogTime);
+            }
         }
 
-        public void StopMonitoring()
+        public Task StopMonitoring(bool readFinalFrame = false)
         {
-            _monitorLog = false;
-            EndCombat(true);
-            _currentCombatLogs.Clear();
+            // Log callbacks can synchronously dispatch to the UI. Never make the
+            // UI wait synchronously for the lock held while those callbacks run.
+            lock (_monitoringLock)
+            {
+                Interlocked.Increment(ref _monitoringVersion);
+                _monitoringTask = _monitoringTask.ContinueWith(previous =>
+                {
+                    _ = previous.Exception;
+                    lock (_combatLock)
+                    {
+                        if (readFinalFrame && !_loadPending && File.Exists(_logToMonitor))
+                        {
+                            try { ParseLogFile(); }
+                            catch (Exception error) when (IsFileUnavailable(error)) { }
+                        }
+                        EndCombat(true);
+                        _combatDetector.Reset();
+                        _currentCombatLogs.Clear();
+                    }
+                }, CancellationToken.None, TaskContinuationOptions.None, TaskScheduler.Default);
+                return _monitoringTask;
+            }
         }
 
         private void ResetMonitoring()
         {
             CombatLogLoader.RefreshSWTORCombatLogsDirectory();
+            _cursorAnchor = null;
+            _fileIdentity = null;
             _numberOfProcessedBytes = 0;
             numberOfProcessedLines = 0;
+            _pendingMalformedLine = null;
             _currentCombatStartTime = DateTime.MinValue;
             _lastUpdateTime = DateTime.MinValue;
         }
 
-        private void PollForUpdates()
+        private static bool IsFileUnavailable(Exception error) =>
+            error is IOException or UnauthorizedAccessException;
+
+        private void PollForUpdates(int version, TaskCompletionSource? ready)
         {
-            Task.Run(() =>
+            bool loading = true;
+            while (version == Volatile.Read(ref _monitoringVersion))
             {
-                while (_monitorLog)
+                if (TryReadFrame())
                 {
-                    GenerateNewFrame();
+                    if (loading)
+                    {
+                        LoadingWindowFactory.HideLoading();
+                        loading = false;
+                        ready?.TrySetResult();
+                        ready = null;
+                    }
                     Thread.Sleep(250);
                 }
-            });
+                else Thread.Sleep(500);
+            }
+        }
+
+        internal bool TryReadFrame()
+        {
+            try
+            {
+                GenerateNewFrame();
+                return true;
+            }
+            catch (Exception error) when (IsFileUnavailable(error))
+            {
+                // Keep the last committed file position. A rotation, sharing violation
+                // or temporarily inaccessible directory can clear on the next poll.
+                return false;
+            }
         }
 
         private void GenerateNewFrame()
         {
+            if (_loadPending)
+            {
+                if (_followNewestLog && !File.Exists(_logToMonitor))
+                    _logToMonitor = CombatLogLoader.GetMostRecentLogPath();
+                ParseExisitingLogs(true, _parseDate);
+                _loadPending = false;
+                return;
+            }
+            if (!_followNewestLog)
+            {
+                ParseLogFile();
+                return;
+            }
             if (_forceUpdateOfLogs)
             {
                 ConfirmUsingMostRecentLog();
@@ -164,153 +282,143 @@ namespace SWTORCombatParser.Model.LogParsing
             }
         }
 
-private void ParseLogFile()
-{
-    var logUpdateTime = TimeUtility.CorrectedTime;
-    long originalCursor = _numberOfProcessedBytes;
+        private void ParseLogFile() => ReadLiveFile(reloadReplacement: true);
 
-    // 1) Read all new lines since last cursor
-    var lines        = new List<string>();
-    var startOffsets = new List<long>();
-    using (var fs = new FileStream(_logToMonitor, FileMode.Open, FileAccess.Read, FileShare.ReadWrite))
-    using (var sr = new StreamReader(fs, _fileEncoding))
-    {
-        GetNewlines2(sr, lines, startOffsets);
-    }
-
-    if (lines.Count == 0)
-        return;
-
-    // 2) Parse each, collect only those in‐combat this frame
-    var newLogs         = new List<ParsedLogEntry>();
-    int successfulLines = 0;
-
-    for (int i = 0; i < lines.Count; i++)
-    {
-        numberOfProcessedLines++;
-
-        var result = ProcessNewLine(
-            lines[i],
-            numberOfProcessedLines,
-            /*logFilePath*/ _logToMonitor,
-            logUpdateTime,
-            out var parsed);
-
-        if (result == ProcessedLineResult.Incomplete)
+        private void ReadLiveFile(bool reloadReplacement)
         {
-            // rollback to the byte offset of the bad line
-            numberOfProcessedLines -= (lines.Count - i);
-            _numberOfProcessedBytes = startOffsets[i];
-            Logging.LogError($"Incomplete parse on line #{i}, rolling back to byte offset {_numberOfProcessedBytes}");
-            break;
+            lock (_combatLock)
+            {
+                var logUpdateTime = TimeUtility.CorrectedTime;
+                using var fs = new FileStream(_logToMonitor, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+                if (fs.Length < _numberOfProcessedBytes ||
+                    (_fileIdentity.HasValue && _fileIdentity != WindowsLogIdentity.Read(fs)) ||
+                    (_cursorAnchor != null && !_cursorAnchor.AsSpan().SequenceEqual(ReadAnchor(fs, _numberOfProcessedBytes))))
+                {
+                    if (reloadReplacement) BeginNewLog(_logToMonitor);
+                    return;
+                }
+
+                if (_numberOfProcessedBytes == 0)
+                {
+                    using var reader = new StreamReader(fs, _fileEncoding, true, 1024, leaveOpen: true);
+                    _numberOfProcessedBytes = PhysicalLogReader.DetectPreamble(reader);
+                    _fileEncoding = reader.CurrentEncoding;
+                }
+                var lines = PhysicalLogReader.Read(fs, _numberOfProcessedBytes, _fileEncoding);
+                if (lines.Count == 0)
+                {
+                    _combatDetector.CheckReplayTimeout(_numberOfProcessedBytes);
+                    return;
+                }
+
+                for (int i = 0; i < lines.Count; i++)
+                {
+                    var line = lines[i].Text;
+                    var lineOffset = _numberOfProcessedBytes;
+                    var isLastLine = i == lines.Count - 1;
+
+                    if (_pendingMalformedLine == line && _pendingMalformedOffset == lineOffset)
+                    {
+                        // A writer can temporarily terminate a partial record and
+                        // replace that terminator when the rest arrives. Wait briefly
+                        // for a change, but do not block later records indefinitely.
+                        if (isLastLine && Stopwatch.GetElapsedTime(_pendingMalformedSince) < MalformedTailRetryWindow)
+                            break;
+
+                        _pendingMalformedLine = null;
+                        Logging.LogError($"Skipping malformed log line #{numberOfProcessedLines}");
+                        numberOfProcessedLines++;
+                        _numberOfProcessedBytes = lines[i].EndOffset;
+                        continue;
+                    }
+
+                    _pendingMalformedLine = null;
+                    if (string.IsNullOrWhiteSpace(line))
+                    {
+                        numberOfProcessedLines++;
+                        _numberOfProcessedBytes = lines[i].EndOffset;
+                        continue;
+                    }
+
+                    var result = ProcessNewLine(line, numberOfProcessedLines, _logToMonitor, logUpdateTime, out var parsed);
+                    if (result == ProcessedLineResult.Incomplete)
+                    {
+                        if (isLastLine)
+                        {
+                            _pendingMalformedLine = line;
+                            _pendingMalformedOffset = lineOffset;
+                            _pendingMalformedSince = Stopwatch.GetTimestamp();
+                            break;
+                        }
+
+                        Logging.LogError($"Skipping malformed log line #{numberOfProcessedLines}");
+                    }
+                    else if (_isInCombat)
+                    {
+                        _pendingLiveLogs.Add(parsed);
+                    }
+
+                    numberOfProcessedLines++;
+                    _numberOfProcessedBytes = lines[i].EndOffset;
+                }
+
+                _cursorAnchor = ReadAnchor(fs, _numberOfProcessedBytes);
+                FlushPendingLiveLogs();
+            }
         }
 
-        successfulLines++;
-        if (_isInCombat)
-            newLogs.Add(parsed);
-    }
-
-    // 3) Advance cursor if everything succeeded
-    if (successfulLines == lines.Count)
-    {
-        long consumedBytes = lines.Sum(l => _fileEncoding.GetByteCount(l));
-        _numberOfProcessedBytes = originalCursor + consumedBytes;
-    }
-
-    // 4) Fire one Update with only this frame’s logs
-    if (_isInCombat && newLogs.Count > 0)
+private void FlushPendingLiveLogs()
+{
+    if (_pendingLiveLogs.Count > 0)
     {
         var updateMsg = new CombatStatusUpdate
         {
             Type            = UpdateType.Update,
-            Logs            = newLogs,
+            Logs            = new List<ParsedLogEntry>(_pendingLiveLogs),
             CombatStartTime = _currentCombatStartTime
         };
+        _pendingLiveLogs.Clear();
         CombatUpdated.InvokeSafely(updateMsg);
     }
 }
 
 
-        private void GetNewlines2(
-            StreamReader sr,
-            List<string> lines,
-            List<long> lineStartOffsets)
+        private static byte[] ReadAnchor(FileStream stream, long offset)
         {
-            // 0) Reposition the reader to where we left off last time
-            sr.DiscardBufferedData();
-            sr.BaseStream.Seek(_numberOfProcessedBytes, SeekOrigin.Begin);
-
-            long localOffset = _numberOfProcessedBytes; // snapshot, never write back directly
-            bool seenCR = false;
-            var newLine = new StringBuilder();
-            char[] buffer = new char[2500];
-            int readCount;
-
-            while ((readCount = sr.Read(buffer, 0, buffer.Length)) > 0)
-            {
-                for (int i = 0; i < readCount; i++)
-                {
-                    char c = buffer[i];
-                    if (c == '\0')
-                    {
-                        seenCR = false;
-                        break;
-                    }
-
-                    if (c == '\r')
-                    {
-                        seenCR = true;
-                        continue;
-                    }
-
-                    if (c == '\n' && seenCR)
-                    {
-                        // complete line (including CRLF)
-                        var complete = newLine.ToString() + "\r\n";
-                        lines.Add(complete);
-                        lineStartOffsets.Add(localOffset);
-
-                        // advance our local offset by the byte‐count of that line
-                        int bc = _fileEncoding.GetByteCount(complete);
-                        localOffset += bc;
-
-                        newLine.Clear();
-                        seenCR = false;
-                        continue;
-                    }
-
-                    if (seenCR)
-                    {
-                        // stray CR, treat it as part of the content
-                        newLine.Append('\r');
-                        seenCR = false;
-                    }
-
-                    newLine.Append(c);
-                }
-            }
-
-            // any trailing partial line stays in 'newLine' for next pass
+            var anchor = new byte[(int)Math.Min(offset, 64)];
+            stream.Position = offset - anchor.Length;
+            stream.ReadExactly(anchor);
+            return anchor;
         }
-
 
         private void ParseHistoricalLog(List<ParsedLogEntry> logs)
         {
-            var usableLogs = logs.Where(l => l.Error != ErrorType.IncompleteLine).ToList();
             _currentCombatLogs.Clear();
             var localPlayerIdentified = false;
-            foreach (var t in usableLogs)
+            Entity lastLocalPlayer = null;
+            using (LogLoadDiagnostics.Measure("Detect historical combat boundaries"))
             {
-                if (t.Source.IsLocalPlayer)
+                foreach (var t in logs)
                 {
-                    LocalPlayerIdentified.InvokeSafely(t.Source);
-                    localPlayerIdentified = true;
-                }
+                    if (t.Error == ErrorType.IncompleteLine)
+                        continue;
+                    if (t.Source.IsLocalPlayer)
+                    {
+                        // Historical records frequently repeat the same player. Only
+                        // identity changes require resetting the UI's player views.
+                        if (!ReferenceEquals(lastLocalPlayer, t.Source))
+                        {
+                            LocalPlayerIdentified.InvokeSafely(t.Source);
+                            lastLocalPlayer = t.Source;
+                        }
+                        localPlayerIdentified = true;
+                    }
 
-                CheckForCombatState(t, false, false);
-                if (_isInCombat)
-                {
-                    _currentCombatLogs.Add(t);
+                    CheckForCombatState(t, false, false);
+                    if (_isInCombat)
+                    {
+                        _currentCombatLogs.Add(t);
+                    }
                 }
             }
 
@@ -326,8 +434,7 @@ private void ParseLogFile()
             var mostRecentFile = CombatLogLoader.GetMostRecentLogPath();
             if (mostRecentFile != _logToMonitor)
             {
-                _logToMonitor = mostRecentFile;
-                ResetMonitoring();
+                RotateToLog(mostRecentFile);
             }
         }
 
@@ -337,8 +444,7 @@ private void ParseLogFile()
             var mostRecentFile = CombatLogLoader.GetMostRecentLogPath();
             if (mostRecentFile != _logToMonitor)
             {
-                _logToMonitor = mostRecentFile;
-                ResetMonitoring();
+                RotateToLog(mostRecentFile);
                 return true;
             }
 
@@ -347,6 +453,37 @@ private void ParseLogFile()
                 return false;
             _lastUpdateTime = fileInfo.LastWriteTime;
             return true;
+        }
+
+        private void RotateToLog(string path)
+        {
+            lock (_combatLock)
+            {
+                // The old writer can append its final records just before the new
+                // file appears. Drain those with the old identity and encoding.
+                try
+                {
+                    if (File.Exists(_logToMonitor))
+                        ReadLiveFile(reloadReplacement: false);
+                }
+                catch (Exception error) when (IsFileUnavailable(error)) { }
+                BeginNewLog(path);
+            }
+        }
+
+        private void BeginNewLog(string path)
+        {
+            EndCombat(true);
+            _combatDetector.Reset();
+            _pendingLiveLogs.Clear();
+            _currentCombatLogs.Clear();
+            LogFileRotated.InvokeSafely();
+            _logToMonitor = path;
+            ResetMonitoring();
+            EncounterTimerTrigger.CurrentEncounter = ("", "", "");
+            _loadPending = true;
+            ParseExisitingLogs(true, _parseDate);
+            _loadPending = false;
         }
 
         private ProcessedLineResult ProcessNewLine(
@@ -439,9 +576,13 @@ private void ParseLogFile()
 
         private void EndCombat(bool isRealTime, ParsedLogEntry parsedLine = null)
         {
+            lock (_combatLock)
+            {
             Logging.LogInfo("Parsing... Ending combat");
             if (!_isInCombat)
                 return;
+            if (isRealTime)
+                FlushPendingLiveLogs();
             var logsToSend = isRealTime ? new List<ParsedLogEntry>() : _currentCombatLogs;
             if (parsedLine != null)
                 logsToSend.Add(parsedLine);
@@ -460,6 +601,7 @@ private void ParseLogFile()
             };
             Logging.LogInfo($"Sending combat state change notification: {stopMsg.Type} at {stopMsg.CombatStartTime} with location {stopMsg.CombatLocation}");
             CombatUpdated.InvokeSafely(stopMsg);
+            }
         }
 
     }

@@ -35,6 +35,7 @@ namespace SWTORCombatParser.Utilities
         }
         private static DateTime GetNetworkTime()
         {
+            if (Settings.ReadSettingOfType<bool>("offline_mode")) return DateTime.Now;
             try
             {
                 const string ntpServer = "pool.ntp.org";
@@ -81,7 +82,7 @@ namespace SWTORCombatParser.Utilities
                 return;
             _currentOffset = offsetInMilliseconds;
         }
-        public static DateTime CorrectedTime => DateTime.Now.AddMilliseconds(_currentOffset);
+        public static DateTime CorrectedTime => Model.LogParsing.LogReplayContext.CurrentTime ?? DateTime.Now.AddMilliseconds(_currentOffset);
     }
 
 }

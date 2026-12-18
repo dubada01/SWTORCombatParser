@@ -1,20 +1,19 @@
-﻿<UserControl x:Class="SWTORCombatParser.Views.Overlay.BossFrame.RaidDotInstance"
-             xmlns="https://github.com/avaloniaui"
-             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-             xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006" 
-             xmlns:d="http://schemas.microsoft.com/expression/blend/2008" 
-             xmlns:local="clr-namespace:SWTORCombatParser.Views.Overlay.RaidHOTs"
-             xmlns:vm="clr-namespace:SWTORCombatParser.ViewModels.Timers"
-             x:DataType="vm:TimerInstanceViewModel"
-             mc:Ignorable="d" 
-             d:DesignHeight="50" d:DesignWidth="150">
-    <Grid HorizontalAlignment="Stretch">
-        <Image IsVisible="{Binding ShowIcon}" Margin="5,2,0,2" HorizontalAlignment="Left" Source="{Binding InfoIcon}"></Image>
-        <Border x:Name="TimerBar" FlowDirection="RightToLeft" HorizontalAlignment="Stretch" VerticalAlignment="Stretch" BorderThickness="1" BorderBrush="DimGray" Margin="0,0,0,0" Grid.Column="0" RenderTransformOrigin="1,0" CornerRadius="3" Background="{Binding TimerForeground}" >
-            <Border.RenderTransform>
-                <ScaleTransform ScaleX="{Binding CurrentRatio, Mode=OneTime}" ScaleY="1"></ScaleTransform>
-            </Border.RenderTransform>
-        </Border>
-            
-    </Grid>
+<UserControl x:Class="SWTORCombatParser.Views.Overlay.BossFrame.RaidDotInstance"
+             xmlns="https://github.com/avaloniaui" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="clr-namespace:SWTORCombatParser.ViewModels.Timers" x:DataType="vm:TimerInstanceViewModel">
+    <Viewbox Height="{Binding ValueFontSize}" Margin="0,0,9,4" AutomationProperties.Name="{Binding TimerName}">
+        <Grid ColumnDefinitions="Auto,56" Height="16">
+            <Image Source="{Binding InfoIcon}" IsVisible="{Binding InfoIcon, Converter={x:Static ObjectConverters.IsNotNull}}"
+                   Width="16" Height="16" Margin="0,0,4,0"/>
+            <Grid Grid.Column="1" Height="8">
+                <Border Background="#3B4A48" CornerRadius="2" ClipToBounds="True">
+                    <Border x:Name="TimerBar" Background="{Binding TimerForeground}" RenderTransformOrigin="0%,50%">
+                        <Border.RenderTransform><ScaleTransform ScaleX="{Binding CurrentRatio}"/></Border.RenderTransform>
+                    </Border>
+                </Border>
+                <Border x:Name="ExpiryWarning" IsVisible="{Binding ShowDotWarning}" CornerRadius="2"
+                        BorderBrush="#FF756F" BorderThickness="1" Background="#88C5303B"/>
+            </Grid>
+        </Grid>
+    </Viewbox>
 </UserControl>

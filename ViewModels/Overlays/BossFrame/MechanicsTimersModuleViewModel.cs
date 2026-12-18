@@ -17,13 +17,8 @@ namespace SWTORCombatParser.ViewModels.Overlays.BossFrame
         private bool isActive = true;
         private object timerLock = new object();
         private double _currentScale;
-        private ObservableCollection<TimerInstanceViewModel> _upcomingMechanics = new();
-
-        public ObservableCollection<TimerInstanceViewModel> UpcomingMechanics
-        {
-            get => _upcomingMechanics;
-            set => this.RaiseAndSetIfChanged(ref _upcomingMechanics, value);
-        }
+        public ObservableCollection<TimerInstanceViewModel> UpcomingMechanics { get; } = new();
+        public ObservableCollection<TimerInstanceViewModel> Shields { get; } = new();
 
         public MechanicsTimersModuleViewModel(EntityInfo bossInfo, double scale)
         {
@@ -38,7 +33,7 @@ namespace SWTORCombatParser.ViewModels.Overlays.BossFrame
             _currentScale = scale;
             Dispatcher.UIThread.Invoke(() =>
             {
-                foreach (var timer in UpcomingMechanics)
+                foreach (var timer in Shields)
                 {
                     timer.Scale = scale;
                 }
@@ -53,12 +48,14 @@ namespace SWTORCombatParser.ViewModels.Overlays.BossFrame
             {
                 Dispatcher.UIThread.Invoke(() =>
                 {
-                    var unorderedUpcomingMechs = UpcomingMechanics.ToList();
-                    obj.Scale = _currentScale * 1.25d;
-                    unorderedUpcomingMechs.Add(obj);
-                    var ordered = unorderedUpcomingMechs.OrderByDescending(t => t.SourceTimer.HPPercentage);
-
-                    UpcomingMechanics = new ObservableCollection<TimerInstanceViewModel>(ordered);
+                    if (obj.SourceTimer.TriggerType == TimerKeyType.AbsorbShield)
+                    {
+                        obj.Scale = _currentScale;
+                        Shields.Add(obj);
+                        return;
+                    }
+                    var index = UpcomingMechanics.TakeWhile(t => t.SourceTimer.HPPercentage >= obj.SourceTimer.HPPercentage).Count();
+                    UpcomingMechanics.Insert(index, obj);
                 });
             }
             callback(obj);
@@ -71,6 +68,7 @@ namespace SWTORCombatParser.ViewModels.Overlays.BossFrame
             Dispatcher.UIThread.Invoke(() =>
             {
                 UpcomingMechanics.Remove(obj);
+                Shields.Remove(obj);
             });
             callback(obj);
 

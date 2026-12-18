@@ -104,23 +104,27 @@ namespace SWTORCombatParser.Model.LogParsing
         }
         public static List<ParsedLogEntry> ParseAllLines(CombatLogFile combatLog, bool includeIncomplete = false)
         {
-            CombatLogStateBuilder.ClearState();
+            return ParseAllLines(combatLog, includeIncomplete, out _, out _);
+        }
 
-            var logLines = new List<string>();
-            var worked = GetAllLines(combatLog.Data, logLines);
-            if (!worked)
-            {
-                logLines = logLines.Take(logLines.Count - 1).ToList();
-            }
+        public static List<ParsedLogEntry> ParseAllLines(CombatLogFile combatLog, bool includeIncomplete, out long completedBytes, out int physicalLines, bool deferIncompleteTail = false)
+        {
+            var reader = combatLog.Data;
+            var dataStart = PhysicalLogReader.DetectPreamble(reader);
+            var logLines = PhysicalLogReader.Read(reader.BaseStream, dataStart, reader.CurrentEncoding);
+            physicalLines = logLines.Count;
+            completedBytes = physicalLines == 0 ? dataStart : logLines[^1].EndOffset;
+            CombatLogStateBuilder.ClearState();
+            _7_0LogParsing.ResetEntities();
             var numberOfLines = logLines.Count;
             ParsedLogEntry[] parsedLog = new ParsedLogEntry[numberOfLines];
             ConcurrentBag<ParsedLogEntry> incompleteLines = new ConcurrentBag<ParsedLogEntry>();
             Parallel.For(0, numberOfLines, new ParallelOptions { MaxDegreeOfParallelism = Environment.ProcessorCount }, i =>
             {
 
-                if (logLines[i] == "")
+                if (logLines[i].Text.Length == 0)
                     return;
-                var parsedLine = ParseLine(logLines[i], i, DateTime.MinValue, false);
+                var parsedLine = ParseLine(logLines[i].Text, i, DateTime.MinValue, false);
 
                 if (parsedLine.Error == ErrorType.IncompleteLine)
                 {
@@ -132,17 +136,27 @@ namespace SWTORCombatParser.Model.LogParsing
 
             });
 
-            var cleanedLogs = parsedLog.Where(l => l != null);
-            CombatTimestampRectifier.RectifyTimeStamps(cleanedLogs.ToList());
-            var orderdedLog = cleanedLogs.OrderBy(l => l.TimeStamp);
-            UpdateStateAndLogs(orderdedLog.ToList(), false);
-            if (includeIncomplete)
+            // A live writer may temporarily terminate an unfinished last record.
+            // Leave it for the live reader, which can retry it if it is repaired.
+            if (deferIncompleteTail && numberOfLines > 0 &&
+                !string.IsNullOrWhiteSpace(logLines[numberOfLines - 1].Text) && parsedLog[numberOfLines - 1] == null)
             {
-                var includedLines = orderdedLog.ToList();
-                includedLines.AddRange(incompleteLines);
-                orderdedLog = includedLines.OrderBy(l => l.TimeStamp);
+                completedBytes = numberOfLines == 1 ? dataStart : logLines[^2].EndOffset;
+                physicalLines--;
             }
-            return orderdedLog.ToList();
+
+            var cleanedLogs = parsedLog.Where(l => l != null).ToList();
+            CombatTimestampRectifier.RectifyTimeStamps(cleanedLogs);
+            // Keep the stable file order for equal timestamps: apply/remove events
+            // at the same instant must update state in their original order.
+            var orderedLogs = cleanedLogs.OrderBy(l => l.TimeStamp).ToList();
+            UpdateStateAndLogs(orderedLogs, false);
+            if (includeIncomplete && !incompleteLines.IsEmpty)
+            {
+                orderedLogs.AddRange(incompleteLines);
+                orderedLogs = orderedLogs.OrderBy(l => l.TimeStamp).ToList();
+            }
+            return orderedLogs;
         }
         private static List<string> GetInfoComponents(ReadOnlySpan<char> span)
         {

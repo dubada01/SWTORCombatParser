@@ -28,7 +28,11 @@ using Avalonia.Controls;
 using Avalonia.Threading;
 using MoreLinq;
 using ReactiveUI;
-using SWTORCombatParser.ViewModels.Avalonia_TEMP;
+using SWTORCombatParser.Model.SessionReview;
+using SWTORCombatParser.ViewModels.SessionReview;
+using SWTORCombatParser.Views;
+using SWTORCombatParser.Model.RunRace;
+using SWTORCombatParser.ViewModels.RunRace;
 
 namespace SWTORCombatParser.ViewModels.Overlays
 {
@@ -52,6 +56,8 @@ namespace SWTORCombatParser.ViewModels.Overlays
         private bool historicalParseFinished = false;
         private bool usePersonalOverlay;
         private PersonalOverlayViewModel _personalOverlayViewModel;
+        private readonly SessionSummaryOverlayViewModel _sessionSummaryOverlay;
+        private readonly RunRaceOverlayViewModel _runRaceOverlay;
         private string selectedType = "Damage";
         private bool useDynamicLayout;
 
@@ -67,6 +73,45 @@ namespace SWTORCombatParser.ViewModels.Overlays
         
         public ObservableCollection<OverlayOptionViewModel> AvailableGeneralOverlays { get; set; } = new();
         public ObservableCollection<UtilityOverlayOptionViewModel> AvailableUtilityOverlays { get; set; } = new();
+        private UtilityOverlayOptionViewModel? _backgroundUtility;
+        public UtilityOverlayOptionViewModel BackgroundUtility
+        {
+            get => _backgroundUtility ?? AvailableUtilityOverlays.First(o => o.Type == UtilityOverlayType.RaidHot);
+            set
+            {
+                if (value == null || value == BackgroundUtility) return;
+                this.RaiseAndSetIfChanged(ref _backgroundUtility, value);
+                RefreshUtilityBackground();
+            }
+        }
+
+        public bool OverrideUtilityBackground
+        {
+            get => OverlayAppearanceSettings.ReadAppearance().UtilityOverride(BackgroundUtility.BackgroundKey).HasValue;
+            set
+            {
+                if (value == OverrideUtilityBackground) return;
+                OverlayAppearanceSettings.SetUtilityBackground(BackgroundUtility.BackgroundKey,
+                    value ? UtilityBackgroundPercent / 100 : null);
+                RefreshUtilityBackground();
+            }
+        }
+
+        public double UtilityBackgroundPercent
+        {
+            get => (OverlayAppearanceSettings.ReadAppearance().BackgroundFor(BackgroundUtility.BackgroundKey) ?? BaseOverlayViewModel.DefaultLockedOpacity) * 100;
+            set
+            {
+                if (OverrideUtilityBackground && Math.Abs(value - UtilityBackgroundPercent) > 0.001)
+                    OverlayAppearanceSettings.SetUtilityBackground(BackgroundUtility.BackgroundKey, value / 100);
+            }
+        }
+
+        private void RefreshUtilityBackground()
+        {
+            this.RaisePropertyChanged(nameof(OverrideUtilityBackground));
+            this.RaisePropertyChanged(nameof(UtilityBackgroundPercent));
+        }
         public List<LeaderboardType> LeaderboardTypes { get; set; } = new();
         public LeaderboardType SelectedLeaderboardType
         {
@@ -91,26 +136,73 @@ namespace SWTORCombatParser.ViewModels.Overlays
         }
         public double SizeScalar
         {
-            get { return sizeScalar; }
+            get => sizeScalar;
             set
             {
-                this.RaiseAndSetIfChanged(ref sizeScalar, value);
-                if (sizeScalar > maxScalar)
-                {
-                    SizeScalarString = maxScalar.ToString();
-                    return;
-                }
-                if (sizeScalar < minScalar)
-                {
-                    SizeScalarString = minScalar.ToString();
-                    return;
-                }
-                _currentOverlays.ForEach(overlay => overlay.Value.SizeScalar = sizeScalar);
-
+                if (!double.IsFinite(value)) return;
+                var next = Math.Clamp(value, minScalar, maxScalar);
+                if (Math.Abs(next - sizeScalar) < 0.00001) return;
+                this.RaiseAndSetIfChanged(ref sizeScalar, next);
+                this.RaiseAndSetIfChanged(ref sizeScalarString, next.ToString(), nameof(SizeScalarString));
+                this.RaisePropertyChanged(nameof(OverlayScalePercent));
+                _currentOverlays.ForEach(overlay => overlay.Value.SizeScalar = next);
                 SetOverlaysScale();
-
-                Settings.WriteSetting<double>("overlay_bar_scale", sizeScalar);
+                Settings.WriteSetting("overlay_bar_scale", next);
             }
+        }
+        public double OverlayScalePercent
+        {
+            get => SizeScalar * 100;
+            set => SizeScalar = value / 100;
+        }
+        public double ContentOpacityPercent
+        {
+            get => OverlayAppearanceSettings.ContentOpacity * 100;
+            set => OverlayAppearanceSettings.SetContentOpacity(value / 100);
+        }
+        public bool UseCustomBackground
+        {
+            get => OverlayAppearanceSettings.BackgroundOpacity.HasValue;
+            set => OverlayAppearanceSettings.SetBackgroundOpacity(value ? OverlayAppearanceSettings.BackgroundOpacity ?? 0.15 : null);
+        }
+        public double BackgroundOpacityPercent
+        {
+            get => (OverlayAppearanceSettings.BackgroundOpacity ?? 0.15) * 100;
+            set { if (UseCustomBackground) OverlayAppearanceSettings.SetBackgroundOpacity(value / 100); }
+        }
+        public ReactiveCommand<Unit, Unit> ResetAppearanceCommand => ReactiveCommand.Create(OverlayAppearanceSettings.Reset);
+        public List<OverlayPresentationOption> PresentationOverlays { get; } = CreatePresentationOptions();
+        private OverlayPresentationOption _selectedPresentationOverlay;
+        public OverlayPresentationOption SelectedPresentationOverlay
+        {
+            get => _selectedPresentationOverlay ?? PresentationOverlays[0];
+            set => this.RaiseAndSetIfChanged(ref _selectedPresentationOverlay, value);
+        }
+        private static List<OverlayPresentationOption> CreatePresentationOptions()
+        {
+            var options = new List<OverlayPresentationOption>
+            {
+                new("BossFrame", "Boss info"), new("Encounter", "Encounter timers"),
+                new("Discipline", "Discipline timers"), new("Challenges", "Challenges"), new("Timeline", "Run race")
+            };
+            var names = new Utilities.Converters.OverlayTypeToReadableNameConverter();
+            options.AddRange(Enum.GetValues<OverlayType>().Where(t => t != OverlayType.None)
+                .Select(t => new OverlayPresentationOption(t.ToString(), names.Convert(t, typeof(string), null, System.Globalization.CultureInfo.CurrentCulture).ToString())));
+            return options;
+        }
+        public RaidHots.RaidHotsConfigViewModel RaidFrameConfig => _otherOverlayViewModel._raidHotsConfigViewModel;
+        private void AppearanceChanged(string setting)
+        {
+            if (setting.StartsWith(OverlayPresentationSettings.Prefix, StringComparison.Ordinal))
+                Dispatcher.UIThread.Post(() => PresentationOverlays.ForEach(option => option.Refresh()));
+            if (!OverlayAppearanceSettings.IsAppearanceSetting(setting)) return;
+            Dispatcher.UIThread.Post(() =>
+            {
+                this.RaisePropertyChanged(nameof(ContentOpacityPercent));
+                this.RaisePropertyChanged(nameof(UseCustomBackground));
+                this.RaisePropertyChanged(nameof(BackgroundOpacityPercent));
+                RefreshUtilityBackground();
+            });
         }
         private void SetOverlaysScale()
         {
@@ -130,12 +222,14 @@ namespace SWTORCombatParser.ViewModels.Overlays
             _challengesViewModel.CombatUpdated(combat);
         }
 
-        public OverlayViewModel()
+        public OverlayViewModel(SessionReviewService sessionReviewService, RunRaceService runRaceService)
         {
             CombatLogStateBuilder.PlayerDiciplineChanged += UpdateOverlaysForClass;
             CombatLogStreamer.HistoricalLogsFinished += FinishHistoricalParse;
             CombatLogStreamer.HistoricalLogsStarted += HistoricalLogsStarted;
             sizeScalar = Settings.ReadSettingOfType<double>("overlay_bar_scale");
+            if (!double.IsFinite(sizeScalar) || sizeScalar < minScalar || sizeScalar > maxScalar) sizeScalar = 1;
+            Settings.SettingsUpdated += AppearanceChanged;
             useDynamicLayout = Settings.ReadSettingOfType<bool>("DynamicLayout");
             sizeScalarString = sizeScalar.ToString();
             LeaderboardTypes = EnumUtil.GetValues<LeaderboardType>().ToList();
@@ -144,7 +238,10 @@ namespace SWTORCombatParser.ViewModels.Overlays
             DefaultGlobalOverlays.Init();
             DefaultPersonalOverlaysManager.Init();
             DefaultChallengeManager.Init();
-            AvaloniaTimelineBuilder.Init();
+            _sessionSummaryOverlay = new SessionSummaryOverlayViewModel(sessionReviewService);
+            MainWindowClosing.Closing += _sessionSummaryOverlay.Dispose;
+            _runRaceOverlay = new RunRaceOverlayViewModel(runRaceService);
+            MainWindowClosing.Closing += _runRaceOverlay.Dispose;
             var enumVals = EnumUtil.GetValues<OverlayType>().OrderBy(d => d.ToString());
             foreach (var enumVal in enumVals.Where(e => e != OverlayType.None))
             {
@@ -175,7 +272,8 @@ namespace SWTORCombatParser.ViewModels.Overlays
                 new() { Name = "Discipline Timers", Type = UtilityOverlayType.DisciplineTimer},
                 new() { Name = "Alert Timers", Type = UtilityOverlayType.AlertTimer},
                 new() { Name = "Room Hazards", Type = UtilityOverlayType.RoomHazard},
-                new() { Name = "Timeline", Type = UtilityOverlayType.Timeline},
+                new() { Name = "Session Summary", Type = UtilityOverlayType.SessionSummary},
+                new() { Name = "Run Race", Type = UtilityOverlayType.RunRace},
                 new() { Name = "PvP Opponent HP", Type = UtilityOverlayType.PvPHP},
                 new() { Name = "PvP Medal Tracking", Type = UtilityOverlayType.PvPMedalTracking},
                 new() { Name = "Ability List", Type = UtilityOverlayType.AbilityList},
@@ -233,7 +331,12 @@ namespace SWTORCombatParser.ViewModels.Overlays
             AvailableUtilityOverlays.First(v => v.Type == UtilityOverlayType.AlertTimer).IsSelected = _timersViewModel.AlertsActive;
             AvailableUtilityOverlays.First(v => v.Type == UtilityOverlayType.DisciplineTimer).IsSelected = _timersViewModel.DisciplineTimersActive;
             AvailableUtilityOverlays.First(v => v.Type == UtilityOverlayType.RoomHazard).IsSelected = _otherOverlayViewModel._roomOverlayViewModel.Active;
-            AvailableUtilityOverlays.First(v => v.Type == UtilityOverlayType.Timeline).IsSelected = AvaloniaTimelineBuilder.TimelineEnabled;
+            AvailableUtilityOverlays.First(v => v.Type == UtilityOverlayType.SessionSummary).IsSelected = _sessionSummaryOverlay.Active;
+            _sessionSummaryOverlay.ActiveChanged += active =>
+                AvailableUtilityOverlays.First(v => v.Type == UtilityOverlayType.SessionSummary).IsSelected = active;
+            AvailableUtilityOverlays.First(v => v.Type == UtilityOverlayType.RunRace).IsSelected = _runRaceOverlay.Active;
+            _runRaceOverlay.ActiveChanged += active =>
+                AvailableUtilityOverlays.First(v => v.Type == UtilityOverlayType.RunRace).IsSelected = active;
             AvailableUtilityOverlays.First(v => v.Type == UtilityOverlayType.PvPHP).IsSelected = _otherOverlayViewModel._PvpOverlaysConfigViewModel.OpponentHPEnabled;
             AvailableUtilityOverlays.First(v => v.Type == UtilityOverlayType.PvPMedalTracking).IsSelected = _otherOverlayViewModel._PvpOverlaysConfigViewModel.MedalTrackingEnabled;
             AvailableUtilityOverlays.First(v => v.Type == UtilityOverlayType.AbilityList).IsSelected = _abilityListSetup.AbilityListEnabled;
@@ -433,8 +536,11 @@ namespace SWTORCombatParser.ViewModels.Overlays
                 case UtilityOverlayType.RaidNotes:
                     _raidNotesSetup.RaidNotesEnabled = !_raidNotesSetup.RaidNotesEnabled;
                     break;
-                case UtilityOverlayType.Timeline:
-                    AvaloniaTimelineBuilder.TimelineEnabled = !AvaloniaTimelineBuilder.TimelineEnabled;
+                case UtilityOverlayType.SessionSummary:
+                    _sessionSummaryOverlay.Active = !_sessionSummaryOverlay.Active;
+                    break;
+                case UtilityOverlayType.RunRace:
+                    _runRaceOverlay.Active = !_runRaceOverlay.Active;
                     break;
                 case UtilityOverlayType.ThreatTable:
                     _otherOverlayViewModel._threatTableOverlayViewModel.Active = !_otherOverlayViewModel._threatTableOverlayViewModel.Active;
@@ -485,6 +591,8 @@ namespace SWTORCombatParser.ViewModels.Overlays
         {
             ResetOverlays();
             _otherOverlayViewModel.HideAll();
+            _sessionSummaryOverlay.HideOverlayWindow();
+            _runRaceOverlay.HideOverlayWindow();
         }
         public void ResetOverlays()
         {
@@ -511,14 +619,8 @@ namespace SWTORCombatParser.ViewModels.Overlays
                 _raidNotesSetup.UpdateLock(overlaysLocked);
                 ToggleOverlayLock();
                 OverlayLockStateChanged();
-                if (value)
-                {
-                    AvaloniaTimelineBuilder.LockOverlay();
-                }         
-                else
-                {
-                    AvaloniaTimelineBuilder.UnlockOverlay();
-                }
+                _sessionSummaryOverlay.OverlaysMoveable = !value;
+                _runRaceOverlay.OverlaysMoveable = !value;
             }
         }
         private void UpdatePersonalOverlayActive(bool obj)
