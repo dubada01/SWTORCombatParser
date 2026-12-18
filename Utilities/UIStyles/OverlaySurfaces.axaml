@@ -2,6 +2,15 @@
         xmlns:timers="clr-namespace:SWTORCombatParser.ViewModels.Timers">
     <Styles.Resources><SolidColorBrush x:Key="OverlaySurfaceBrush" Color="#101917" Opacity="0.82"/></Styles.Resources>
     <!-- Opt-in classes keep overlay styling separate from configuration and raid-grid alignment. -->
+    <Style Selector="Border.UtilityPanel"><Setter Property="Background" Value="{StaticResource Gray2_75Brush}"/></Style>
+    <Style Selector="Border.SessionPanel"><Setter Property="Background" Value="#D0111D18"/></Style>
+    <Style Selector="TextBox.NotesPanel"><Setter Property="Background" Value="{StaticResource Gray3Brush}"/></Style>
+    <Style Selector=".UtilityBackground Border.UtilityPanel, .UtilityBackground Border.SessionPanel">
+        <Setter Property="Background" Value="Transparent"/>
+    </Style>
+    <Style Selector=".UtilityBackground TextBox.NotesPanel">
+        <Setter Property="Background" Value="Transparent"/>
+    </Style>
     <Style Selector="TextBlock.OverlayLabel">
         <Setter Property="FontFamily" Value="{StaticResource MainFont}"/>
         <Setter Property="FontSize" Value="10"/>

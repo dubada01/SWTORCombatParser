@@ -31,6 +31,44 @@ public class TimeTrialSummaryClientTests
         Assert.That(summary.EndSeconds,Is.EqualTo(count==0?0:entries.OrderBy(x=>x.EndSeconds).ElementAt(index).EndSeconds));
     }
     [Test]
+    public async Task MedianUsesExactCohortEntriesAndSeparateCacheFromFastestDecile()
+    {
+        var paths = new List<string>();
+        using var http = new HttpClient(new Handler(request =>
+        {
+            var path = request.RequestUri!.AbsolutePath;
+            paths.Add(path);
+            if (path.EndsWith("/summary"))
+                return Task.FromResult(Json(new TimeTrialSummary { SampleCount = 4, StartSeconds = 1, EndSeconds = 10 }));
+            TimeTrialLeaderboardEntry Entry(int start, int end, string players = "8", string difficulty = "Story") =>
+                new() { BossFight = "Boss", Encounter = "Raid", Difficulty = difficulty, PlayerCount = players,
+                    StartSeconds = start, EndSeconds = end };
+            return Task.FromResult(Json(new[] { Entry(4, 41), Entry(1, 10), Entry(7, 20), Entry(2, 21),
+                Entry(1, 2, "16"), Entry(1, 2, difficulty: "Master"), Entry(12, 11) }));
+        }));
+        var client = new TimeTrialSummaryClient(http);
+        Task<TimeTrialSummary> Median() => client.GetAsync("https://example.test/api", "Boss", "Raid",
+            "Story", "8", TimeTrialStatistic.Median);
+        Assert.That((await Read(client)).EndSeconds, Is.EqualTo(10));
+        var median = await Median();
+        Assert.That(median.SampleCount, Is.EqualTo(4));
+        Assert.That(median.StartSeconds, Is.EqualTo(3));
+        Assert.That(median.EndSeconds, Is.EqualTo(20.5));
+        Assert.That((await Median()).EndSeconds, Is.EqualTo(20.5));
+        Assert.That((await Read(client)).EndSeconds, Is.EqualTo(10));
+        Assert.That(paths, Has.Count.EqualTo(2));
+        Assert.That(paths[1], Does.EndWith("/getEntriesForBossFull"));
+    }
+
+    [Test]
+    public void MedianPreservesRepeatedKillsAndHandlesNoData()
+    {
+        var entries = new[] { 90, 10, 10, 10, 30 }.Select(end => new TimeTrialLeaderboardEntry { EndSeconds = end }).ToArray();
+        Assert.That(TimeTrialSummary.FromEntries(entries, TimeTrialStatistic.Median).EndSeconds, Is.EqualTo(10));
+        Assert.That(TimeTrialSummary.FromEntries(Array.Empty<TimeTrialLeaderboardEntry>(), TimeTrialStatistic.Median).SampleCount, Is.Zero);
+    }
+
+    [Test]
     public async Task ConcurrentRequestsShareOneSummaryAndReuseCachedValue()
     {
         int calls=0; var gate=new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);

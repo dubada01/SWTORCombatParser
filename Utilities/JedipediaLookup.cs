@@ -16,6 +16,6 @@ public static class JedipediaLookup
     {
         var abilityId = id & AbilityMask;
         // Damage, healing, activation, death, etc. are engine events, not abilities.
-        return abilityId == (_7_0LogParsing._damageEffectId & AbilityMask) ? null : Ability(abilityId);
+        return abilityId == (_7_0LogParsing._damageEffectId & AbilityMask) ? null : Ability(id);
     }
 }

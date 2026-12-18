@@ -49,6 +49,27 @@ public class OverlayAppearanceSettingsTests
     }
 
     [Test]
+    public void UtilityBackgroundsPersistIndependentlyAndRaidFramesIgnoreGlobalOpacity()
+    {
+        OverlayAppearanceSettings.SetBackgroundOpacity(.6);
+        var initial = OverlayAppearanceSettings.ReadAppearance();
+        Assert.That(initial.BackgroundFor("RaidFrame"), Is.Zero);
+        Assert.That(initial.BackgroundFor("Timeline"), Is.EqualTo(.6));
+        OverlayAppearanceSettings.SetUtilityBackground("RaidFrame", .25);
+        OverlayAppearanceSettings.SetUtilityBackground("Timeline", 0);
+        OverlayAppearanceSettings.SetBackgroundOpacity(.9);
+        var customized = OverlayAppearanceSettings.ReadAppearance();
+        Assert.That(customized.BackgroundFor("RaidFrame"), Is.EqualTo(.25));
+        Assert.That(customized.BackgroundFor("Timeline"), Is.Zero);
+        Assert.That(customized.BackgroundFor("BossFrame"), Is.EqualTo(.9));
+        OverlayAppearanceSettings.SetUtilityBackground("RaidFrame", null);
+        Assert.That(OverlayAppearanceSettings.ReadAppearance().BackgroundFor("RaidFrame"), Is.Zero);
+        Assert.That(OverlayAppearanceSettings.ReadAppearance().UtilityOverride("Timeline"), Is.Zero);
+        OverlayAppearanceSettings.Reset();
+        Assert.That(OverlayAppearanceSettings.ReadAppearance().BackgroundFor("Timeline"), Is.Null);
+    }
+
+    [Test]
     public void AppearanceIsPersistedAndFreshReadsUseTheSavedValues()
     {
         OverlayAppearanceSettings.SetContentOpacity(0.42);

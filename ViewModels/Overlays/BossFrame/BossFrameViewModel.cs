@@ -35,6 +35,8 @@ namespace SWTORCombatParser.ViewModels.Overlays.BossFrame
             MechanicsModule = new MechanicsTimersModule();
             _mechsVM = new MechanicsTimersModuleViewModel(bossInfo, _scale);
             MechanicsModule.DataContext = _mechsVM;
+            HPContent.PersonalDots.Content = DOTSContent;
+            HPContent.Mechanics.Content = MechanicsModule;
         }
 
         public void LogWithBoss(EntityInfo bossInfo, DateTime timeStamp)

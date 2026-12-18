@@ -95,9 +95,10 @@ public static partial class API_Connection
     }
 
     private static readonly TimeTrialSummaryClient TimeTrialSummaries = new(_client);
-    public static Task<TimeTrialSummary> GetTimeTrialSummary(string boss,string encounter,string difficulty,string players)
+    public static Task<TimeTrialSummary> GetTimeTrialSummary(string boss,string encounter,string difficulty,string players,
+        TimeTrialStatistic statistic = TimeTrialStatistic.FastestTenPercent)
     {
         if(Settings.ReadSettingOfType<bool>("offline_mode")) return Task.FromResult(new TimeTrialSummary());
-        return TimeTrialSummaries.GetAsync(_apiPath,boss,encounter,difficulty,players);
+        return TimeTrialSummaries.GetAsync(_apiPath,boss,encounter,difficulty,players,statistic);
     }
 }

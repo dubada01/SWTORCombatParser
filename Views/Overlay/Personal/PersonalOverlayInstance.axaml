@@ -8,7 +8,7 @@
                 x:DataType="vm:PersonalOverlayInstanceViewModel"
              mc:Ignorable="d" 
              d:DesignHeight="450" d:DesignWidth="800">
-    <Border Background="{StaticResource Gray2_75Brush}" BorderBrush="Gray" BorderThickness="2" CornerRadius="3" Margin="5,5,0,0">
+    <Border Classes="UtilityPanel" BorderBrush="Gray" BorderThickness="2" CornerRadius="3" Margin="5,5,0,0">
         <Grid>
             <Grid.RowDefinitions>
                 <RowDefinition Height="{Binding Height}"/>

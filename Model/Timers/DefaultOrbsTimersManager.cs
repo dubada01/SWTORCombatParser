@@ -178,15 +178,17 @@ namespace SWTORCombatParser.Model.Timers
                 SaveResults(source, currentDefaults);
             }
         }
-        public static void AddTimersForSource(List<Timer> timers, string source)
+        public static void AddTimersForSource(List<Timer> timers, string source, Action<Timer, Timer> upgradeExisting = null)
         {
             lock (fileModLock)
             {
                 var currentDefaults = GetDefaults(source);
                 foreach (var timer in timers)
                 {
-                    if (currentDefaults.Timers.Any(t => t.Id == timer.Id))
+                    var saved = currentDefaults.Timers.FirstOrDefault(t => t.Id == timer.Id);
+                    if (saved != null)
                     {
+                        upgradeExisting?.Invoke(saved, timer);
                         continue;
                     }
                     currentDefaults.Timers.Add(timer);

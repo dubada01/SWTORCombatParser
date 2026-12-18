@@ -29,7 +29,7 @@ public sealed class RunRaceViewModel : ReactiveObject, IDisposable
             this.WhenAnyValue(vm => vm.CanRefreshReference));
     }
 
-    public IReadOnlyList<string> GhostModes { get; } = new[] { "Personal best", "Latest run", RunRaceService.LeaderboardMode };
+    public IReadOnlyList<string> GhostModes { get; } = new[] { "Personal best", "Latest run", RunRaceService.LeaderboardMode, RunRaceService.MedianMode };
     public ReactiveCommand<Unit, Unit> RefreshReferenceCommand { get; }
     public bool IsLeaderboardReference => _snapshot.IsLeaderboardReference;
     public bool CanChooseRoute => AvailableRoutes.Count > 1;
@@ -58,9 +58,12 @@ public sealed class RunRaceViewModel : ReactiveObject, IDisposable
         : _snapshot.IsLeaderboardReference ? HasGhost ? $"{ReferenceTitle} · {FormatTime(_snapshot.ReferenceDurationSeconds ?? _snapshot.Checkpoints.Max(checkpoint => checkpoint.GhostSeconds ?? 0))} latest checkpoint" : "No matching leaderboard timings available"
         : _snapshot.Ghost == null ? "No completed run found for this character and route"
         : $"{_snapshot.GhostMode} · {FormatTime(_snapshot.Ghost.DurationSeconds)} · {_snapshot.Ghost.Completed:MMM d, yyyy}";
-    public string ReferenceHint => _snapshot.IsLeaderboardReference
-        ? "Per-boss leaderboard timings · fastest 10% · not a single recorded run"
-        : "One recorded run · same encounter, difficulty, group size & route";
+    public string ReferenceHint => _snapshot.GhostMode switch
+    {
+        RunRaceService.MedianMode => "Median time from instance entry to each boss kill",
+        RunRaceService.LeaderboardMode => "Per-boss leaderboard timings · fastest 10%",
+        _ => "One recorded run · same encounter, difficulty, group size & route"
+    };
     public string GhostPlayer => _snapshot.Ghost?.Player ?? "";
     public double LiveProgress => _snapshot.Checkpoints.Count == 0 ? 0 : _snapshot.Kills * 100d / _snapshot.Checkpoints.Count;
     public double GhostProgress => !HasGhost ? 0 : _snapshot.Checkpoints.Count(checkpoint => checkpoint.GhostSeconds > 0 && checkpoint.GhostSeconds <= _snapshot.ElapsedSeconds) * 100d /

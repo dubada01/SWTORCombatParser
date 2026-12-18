@@ -15,7 +15,7 @@
         <TextBox x:Name="NotesTextBox"
                  TextWrapping="Wrap"
                  AcceptsReturn="True"
-                 Background="{StaticResource Gray3Brush}"
+                 Classes="NotesPanel"
                  BorderBrush="{StaticResource Gray2Brush}"
                  Margin="10,35,10,10"
                  FontSize="15"

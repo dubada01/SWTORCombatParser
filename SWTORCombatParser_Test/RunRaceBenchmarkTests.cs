@@ -29,7 +29,7 @@ public class RunRaceBenchmarkTests
     private RunRaceService _service;
     private readonly ConcurrentQueue<Request> _requests = new();
 
-    private sealed record Request(RunCohort Cohort, string Boss, CancellationToken Cancellation,
+    private sealed record Request(RunCohort Cohort, string Boss, TimeTrialStatistic Statistic, CancellationToken Cancellation,
         TaskCompletionSource<TimeTrialSummary> Completion);
 
     [SetUp]
@@ -40,11 +40,11 @@ public class RunRaceBenchmarkTests
         CombatLogStateBuilder.CurrentState = new LogState();
         _temporaryDirectory = Path.Combine(Path.GetTempPath(), "orbs-run-benchmark-tests-" + Guid.NewGuid().ToString("N"));
         _store = new RunGhostStore(Path.Combine(_temporaryDirectory, "ghosts.json"));
-        _service = new RunRaceService(_store, (cohort, boss, cancellation) =>
+        _service = new RunRaceService(_store, (cohort, boss, statistic, cancellation) =>
         {
             // Deliberately ignore cancellation: the service must fence late backend responses.
             var completion = new TaskCompletionSource<TimeTrialSummary>(TaskCreationOptions.RunContinuationsAsynchronously);
-            _requests.Enqueue(new Request(cohort, boss, cancellation, completion));
+            _requests.Enqueue(new Request(cohort, boss, statistic, cancellation, completion));
             return completion.Task;
         }, loadRuns: (_, _, _, _) => Task.FromResult<RunReferences?>(null), isOffline: () => false);
     }
@@ -56,6 +56,31 @@ public class RunRaceBenchmarkTests
         foreach (var request in _requests) request.Completion.TrySetCanceled();
         CombatLogStateBuilder.CurrentState = _previousState;
         if (Directory.Exists(_temporaryDirectory)) Directory.Delete(_temporaryDirectory, true);
+    }
+
+    [Test]
+    public async Task SwitchingToMedianReplacesFastestCheckpointsAndIgnoresLateResults()
+    {
+        Import(Flashpoint(), Entered);
+        _service.SetGhostMode(RunRaceService.LeaderboardMode);
+        await Until(() => _requests.Count == 3);
+        _service.SetGhostMode(RunRaceService.MedianMode);
+        await Until(() => _requests.Count == 6);
+        var fastest = _requests.Where(r => r.Statistic == TimeTrialStatistic.FastestTenPercent).ToArray();
+        Assert.That(fastest, Has.Length.EqualTo(3));
+        Assert.That(fastest.All(r => r.Cancellation.IsCancellationRequested), Is.True);
+        foreach (var request in _requests.Where(r => r.Statistic == TimeTrialStatistic.Median))
+            request.Completion.SetResult(new TimeTrialSummary { SampleCount = 8, StartSeconds = 12, EndSeconds = 42.5 });
+        await Until(() => !_service.Snapshot.ReferenceLoading);
+        foreach (var request in fastest) request.Completion.SetResult(Summary(5, 15, 8));
+        await Task.WhenAll(fastest.Select(r => r.Completion.Task));
+        var snapshot = _service.Snapshot;
+        var first = snapshot.Checkpoints.Single(c => c.Boss == "First");
+        Assert.That(snapshot.IsLeaderboardReference, Is.True);
+        Assert.That(snapshot.ReferenceLabel, Is.EqualTo("Leaderboard · median kill time"));
+        Assert.That(snapshot.ReferenceDurationSeconds, Is.EqualTo(42.5));
+        Assert.That(first.GhostSeconds, Is.EqualTo(42.5));
+        Assert.That(first.DeltaSeconds, Is.EqualTo(-12.5));
     }
 
     [Test]

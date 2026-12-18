@@ -73,7 +73,7 @@ public class RunReferenceTests
     public async Task OfflineKillsPersistProgressThenCompletionAndNeverFetchReferences()
     {
         var requests = 0;
-        _service = new RunRaceService(_store, (_, _, _) => { requests++; return Task.FromResult(new TimeTrialSummary()); },
+        _service = new RunRaceService(_store, (_, _, _, _) => { requests++; return Task.FromResult(new TimeTrialSummary()); },
             (_, _, _, _) => { requests++; return Task.FromResult<RunReferences?>(null); }, () => true);
         Import(Entered);
         await Until(() => _store.Read().Count == 1);

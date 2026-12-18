@@ -20,9 +20,13 @@ namespace SWTORCombatParser.Model.RunRace;
 public sealed class RunRaceService : IDisposable
 {
     public const string LeaderboardMode = "Leaderboard (fastest 10%)";
+    public const string MedianMode = "Leaderboard (median kill time)";
+    private const string ComparisonSetting = "run_race_comparison";
+    private readonly bool _rememberComparison;
+    private bool UsesLeaderboard => _ghostMode is LeaderboardMode or MedianMode;
     private readonly object _gate = new();
     private readonly RunGhostStore _store;
-    private readonly Func<RunCohort, string, CancellationToken, Task<TimeTrialSummary>> _loadBenchmark;
+    private readonly Func<RunCohort, string, TimeTrialStatistic, CancellationToken, Task<TimeTrialSummary>> _loadBenchmark;
     private readonly Func<RunCohort, string, DateTime, CancellationToken, Task<RunReferences?>> _loadRuns;
     private readonly Func<bool> _isOffline;
     private readonly SemaphoreSlim _saveWorker = new(1, 1);
@@ -63,16 +67,19 @@ public sealed class RunRaceService : IDisposable
     public string GhostMode { get { lock (_gate) return _ghostMode; } }
 
     public RunRaceService(RunGhostStore? store = null,
-        Func<RunCohort, string, CancellationToken, Task<TimeTrialSummary>>? loadBenchmark = null,
+        Func<RunCohort, string, TimeTrialStatistic, CancellationToken, Task<TimeTrialSummary>>? loadBenchmark = null,
         Func<RunCohort, string, DateTime, CancellationToken, Task<RunReferences?>>? loadRuns = null,
-        Func<bool>? isOffline = null)
+        Func<bool>? isOffline = null, bool rememberComparison = false)
     {
         _store = store ?? new RunGhostStore();
-        _loadBenchmark = loadBenchmark ?? ((cohort, boss, cancellation) =>
+        _loadBenchmark = loadBenchmark ?? ((cohort, boss, statistic, cancellation) =>
             API_Connection.GetTimeTrialSummary(boss, cohort.Encounter, cohort.Difficulty,
-                cohort.GroupSize == "4" ? "4" : cohort.GroupSize + " Player", cancellation));
+                cohort.GroupSize == "4" ? "4" : cohort.GroupSize + " Player", cancellation, statistic));
         _loadRuns = loadRuns ?? API_Connection.GetRunReferences;
         _isOffline = isOffline ?? (() => Settings.ReadSettingOfType<bool>("offline_mode"));
+        _rememberComparison = rememberComparison;
+        if (rememberComparison)
+            ApplyGhostMode(Settings.ReadSettingOfType<string>(ComparisonSetting));
     }
 
     public void Start()
@@ -100,14 +107,21 @@ public sealed class RunRaceService : IDisposable
 
     public void SetGhostMode(string mode)
     {
+        if (ApplyGhostMode(mode) && _rememberComparison)
+            Settings.WriteSetting(ComparisonSetting, GhostMode);
+    }
+
+    private bool ApplyGhostMode(string? mode)
+    {
         lock (_gate)
         {
             if (mode == "Previous run") mode = "Latest run";
-            if (_disposed || mode is not ("Personal best" or "Latest run" or LeaderboardMode) || mode == _ghostMode) return;
+            if (_disposed || mode is not ("Personal best" or "Latest run" or LeaderboardMode or MedianMode) || mode == _ghostMode) return false;
             _ghostMode = mode;
             SelectGhost();
             ReloadReferencesLocked();
             PublishLocked();
+            return true;
         }
     }
 
@@ -465,7 +479,7 @@ public sealed class RunRaceService : IDisposable
         else if (_automaticRoute == null || !candidates.Any(r => r.Key == _automaticRoute))
             _automaticRoute = candidates.OrderByDescending(r => r.Count).ThenBy(r => r.Key, StringComparer.Ordinal).Select(r => r.Key).FirstOrDefault();
         var route = _routeKey == "auto" ? _automaticRoute : _routeKey;
-        if (_ghostMode == LeaderboardMode) { _ghost = null; return; }
+        if (UsesLeaderboard) { _ghost = null; return; }
         _ghost = (_ghostMode == "Latest run" ? matches.Where(r => r.RouteKey == route).OrderByDescending(run => run.Completed)
             : matches.Where(r => r.RouteKey == route).OrderBy(run => run.DurationSeconds).ThenByDescending(run => run.Completed)).FirstOrDefault();
     }
@@ -522,7 +536,7 @@ public sealed class RunRaceService : IDisposable
         _benchmarkRequest?.Cancel();
         _benchmarks = new Dictionary<string, TimeTrialSummary>();
         _benchmarkLoading = false;
-        if (_ghostMode != LeaderboardMode || DisplayTracker?.Cohort == null || _isOffline()) return;
+        if (!UsesLeaderboard || DisplayTracker?.Cohort == null || _isOffline()) return;
         var request = new CancellationTokenSource();
         _benchmarkRequest = request;
         _benchmarkLoading = true;
@@ -530,10 +544,11 @@ public sealed class RunRaceService : IDisposable
         var cohort = DisplayTracker.Cohort;
         var bosses = DisplayTracker.ExpectedBosses.ToArray();
         // Fetch only when the reference or encounter changes, never from the live clock tick.
-        _ = Task.Run(() => LoadBenchmarkAsync(cohort, bosses, generation, request));
+        var statistic = _ghostMode == MedianMode ? TimeTrialStatistic.Median : TimeTrialStatistic.FastestTenPercent;
+        _ = Task.Run(() => LoadBenchmarkAsync(cohort, bosses, statistic, generation, request));
     }
 
-    private async Task LoadBenchmarkAsync(RunCohort cohort, string[] bosses, int generation, CancellationTokenSource request)
+    private async Task LoadBenchmarkAsync(RunCohort cohort, string[] bosses, TimeTrialStatistic statistic, int generation, CancellationTokenSource request)
     {
         try
         {
@@ -541,7 +556,7 @@ public sealed class RunRaceService : IDisposable
             {
                 try
                 {
-                    var summary = await _loadBenchmark(cohort, boss, request.Token).ConfigureAwait(false);
+                    var summary = await _loadBenchmark(cohort, boss, statistic, request.Token).ConfigureAwait(false);
                     return (Boss: boss, Summary: summary ?? new TimeTrialSummary());
                 }
                 catch (Exception error) when (error is not OperationCanceledException || !request.IsCancellationRequested)
@@ -573,7 +588,8 @@ public sealed class RunRaceService : IDisposable
 
     private void PublishLocked(string status = "")
     {
-        var leaderboard = _ghostMode == LeaderboardMode;
+        var leaderboard = UsesLeaderboard;
+        var benchmarkLabel = _ghostMode == MedianMode ? "Median kill times" : "Fastest 10% boss benchmarks";
         var paused = _monitoringStopped && !DisplayIsHistorical && DisplayTracker?.IsComplete == false;
         if (status.Length == 0 && _isReplay)
             status = DisplayTracker?.IsComplete == true ? "Simulated run complete · no ghost saved or uploaded"
@@ -587,7 +603,7 @@ public sealed class RunRaceService : IDisposable
         if (status.Length == 0 && leaderboard && DisplayTracker != null)
             status = _benchmarkLoading ? "Loading leaderboard checkpoints… Your run keeps tracking."
                 : _benchmarks.Count == 0 ? "Leaderboard timings unavailable for this encounter. Your run keeps tracking."
-                : $"Fastest 10% boss benchmarks · {_benchmarks.Count}/{DisplayTracker.ExpectedBosses.Count} checkpoints · independent leaderboard timings";
+                : $"{benchmarkLabel} · {_benchmarks.Count}/{DisplayTracker.ExpectedBosses.Count} checkpoints · independent leaderboard timings";
         if (status.Length == 0 && !leaderboard)
             status = _runsLoading ? "Loading personal runs… Boss checkpoints keep saving locally."
                 : DisplayTracker?.IsComplete == true ? "Run complete · saved automatically. " + _onlineStatus
@@ -601,7 +617,12 @@ public sealed class RunRaceService : IDisposable
         }) with
         {
             RouteKey = _routeKey, Routes = Routes(), IsHistorical = DisplayIsHistorical,
-            ReferenceLabel = leaderboard ? "Leaderboard · fastest 10%" : _ghostMode,
+            ReferenceLabel = _ghostMode switch
+            {
+                MedianMode => "Leaderboard · median kill time",
+                LeaderboardMode => "Leaderboard · fastest 10%",
+                _ => _ghostMode
+            },
             ReferenceDurationSeconds = leaderboard
                 ? _benchmarks.Values.Select(v => (double?)v.EndSeconds).DefaultIfEmpty(null).Max()
                 : _ghost?.DurationSeconds,

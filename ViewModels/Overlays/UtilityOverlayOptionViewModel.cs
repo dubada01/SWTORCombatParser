@@ -49,6 +49,19 @@ namespace SWTORCombatParser.ViewModels.Overlays
             }
         }
         public UtilityOverlayType Type { get; set; }
+        public string BackgroundKey => Type switch
+        {
+            UtilityOverlayType.RaidHot => "RaidFrame",
+            UtilityOverlayType.RaidBoss => "BossFrame",
+            UtilityOverlayType.RaidChallenge => "Challenges",
+            UtilityOverlayType.RaidTimer => "Encounter",
+            UtilityOverlayType.DisciplineTimer => "Discipline",
+            UtilityOverlayType.AlertTimer => "Alerts",
+            UtilityOverlayType.RunRace => "Timeline",
+            UtilityOverlayType.PvPHP => "PvP_HP",
+            UtilityOverlayType.PvPMedalTracking => "PvP_MedalTracking",
+            _ => Type.ToString()
+        };
         public event PropertyChangedEventHandler PropertyChanged;
         protected void OnPropertyChanged([CallerMemberName] string name = null)
         {

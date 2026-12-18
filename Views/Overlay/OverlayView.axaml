@@ -34,14 +34,38 @@
                 </Grid>
             </TabItem>
             <TabItem Header="Utility">
-                <Grid RowDefinitions="*,Auto" Margin="0,16,0,0">
+                <Grid RowDefinitions="*,Auto,Auto" Margin="0,16,0,0">
                     <ScrollViewer HorizontalScrollBarVisibility="Disabled">
                         <ItemsControl ItemsSource="{Binding AvailableUtilityOverlays}" VerticalAlignment="Top">
                             <ItemsControl.ItemsPanel><ItemsPanelTemplate><UniformGrid Columns="3"/></ItemsPanelTemplate></ItemsControl.ItemsPanel>
                             <ItemsControl.ItemTemplate><DataTemplate><overlay:UtilityOverlayOptionView Margin="0,0,10,8"/></DataTemplate></ItemsControl.ItemTemplate>
                         </ItemsControl>
                     </ScrollViewer>
-                    <Button Grid.Row="1" Content="Raid frame setup…" Click="OpenRaidFrameSetup" Classes="RoundedCorner DialogAction"
+                    <Border Grid.Row="1" BorderBrush="{StaticResource Gray4Brush}" BorderThickness="0,1,0,0" Padding="0,12,0,0" Margin="0,8,0,0">
+                        <StackPanel Spacing="8">
+                            <TextBlock Text="Utility background" Classes="SectionHeading" Margin="0"/>
+                            <Grid ColumnDefinitions="205,Auto,*,86" Height="36">
+                                <ComboBox x:Name="BackgroundUtility" ItemsSource="{Binding AvailableUtilityOverlays}"
+                                          SelectedItem="{Binding BackgroundUtility}" Margin="0,0,14,0">
+                                    <ComboBox.ItemTemplate>
+                                        <DataTemplate x:DataType="vm:UtilityOverlayOptionViewModel">
+                                            <TextBlock Text="{Binding Name}"/>
+                                        </DataTemplate>
+                                    </ComboBox.ItemTemplate>
+                                </ComboBox>
+                                <CheckBox Grid.Column="1" x:Name="UtilityOverride" Content="Custom opacity"
+                                          IsChecked="{Binding OverrideUtilityBackground}" VerticalAlignment="Center"/>
+                                <Slider Grid.Column="2" x:Name="UtilityOpacity" Minimum="0" Maximum="100" TickFrequency="5"
+                                        IsSnapToTickEnabled="True" Value="{Binding UtilityBackgroundPercent}" Margin="14,0"
+                                        IsEnabled="{Binding OverrideUtilityBackground}"/>
+                                <NumericUpDown Grid.Column="3" Value="{Binding UtilityBackgroundPercent}" Minimum="0" Maximum="100"
+                                               Increment="5" FormatString="0.##'%'" VerticalAlignment="Center" IsEnabled="{Binding OverrideUtilityBackground}"/>
+                            </Grid>
+                            <TextBlock Text="Applies when locked. Raid HOTs stay transparent by default. Other windows follow Appearance unless customized."
+                                       TextWrapping="Wrap" FontSize="12" Foreground="#B5BEB8"/>
+                        </StackPanel>
+                    </Border>
+                    <Button Grid.Row="2" Content="Raid frame setup…" Click="OpenRaidFrameSetup" Classes="RoundedCorner DialogAction"
                             HorizontalAlignment="Left" Margin="0,12,0,0" ToolTip.Tip="Position the raid grid and assign player names."/>
                 </Grid>
             </TabItem>
@@ -66,7 +90,7 @@
                             <NumericUpDown Grid.Column="2" Value="{Binding ContentOpacityPercent}" Minimum="20" Maximum="100" Increment="5" FormatString="0'%'" VerticalAlignment="Center"/>
                         </Grid>
                         <CheckBox Content="Custom background opacity" IsChecked="{Binding UseCustomBackground}"
-                                  ToolTip.Tip="Override each overlay's background while positions are locked. Off uses the default backgrounds."/>
+                                  ToolTip.Tip="Applies to locked overlays except Raid HOTs and windows customized on the Utility tab."/>
                         <Grid ColumnDefinitions="150,300,70" IsEnabled="{Binding UseCustomBackground}">
                             <TextBlock Text="Background opacity" Classes="FieldLabel"/>
                             <Slider Grid.Column="1" Minimum="0" Maximum="100" TickFrequency="5" IsSnapToTickEnabled="True"
@@ -74,6 +98,7 @@
                             <NumericUpDown Grid.Column="2" Value="{Binding BackgroundOpacityPercent}" Minimum="0" Maximum="100" Increment="5" FormatString="0'%'" VerticalAlignment="Center"/>
                         </Grid>
                         <Button Content="Restore opacity defaults" Command="{Binding ResetAppearanceCommand}"
+                                ToolTip.Tip="Reset global opacity and all individual utility backgrounds."
                                 Classes="RoundedCorner DialogAction" HorizontalAlignment="Left"/>
                     </StackPanel>
                 </ScrollViewer>

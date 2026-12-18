@@ -1,10 +1,20 @@
 using System;
+using System.Collections.Generic;
 using SWTORCombatParser.Utilities;
 
 namespace SWTORCombatParser.Model.Overlays;
 
 public readonly record struct OverlayAppearance(double ContentOpacity, double? BackgroundOpacity)
 {
+    public IReadOnlyDictionary<string, double>? UtilityBackgrounds { get; init; }
+
+    public double? UtilityOverride(string key) =>
+        UtilityBackgrounds != null && UtilityBackgrounds.TryGetValue(key, out var opacity) && double.IsFinite(opacity)
+            ? Math.Clamp(opacity, 0, 1) : null;
+
+    // Raid HOTs sit directly over the game's frames and must stay clear by default.
+    public double? BackgroundFor(string key) => UtilityOverride(key) ?? (key == "RaidFrame" ? 0 : BackgroundOpacity);
+
     public double ResolveBackgroundOpacity(bool locked, double lockedDefault, double unlockedDefault) =>
         locked ? BackgroundOpacity ?? lockedDefault : unlockedDefault;
 }
@@ -14,6 +24,7 @@ public static class OverlayAppearanceSettings
 {
     public const string ContentOpacityKey = "overlay_content_opacity";
     public const string BackgroundOpacityKey = "overlay_background_opacity";
+    public const string UtilityBackgroundsKey = "utility_background_opacities";
     public static event Action<OverlayAppearance> AppearanceChanged = delegate { };
 
     static OverlayAppearanceSettings()
@@ -31,9 +42,22 @@ public static class OverlayAppearanceSettings
     // Null preserves the deliberately different backgrounds of metric, raid, and utility overlays.
     public static double? BackgroundOpacity => NormalizeBackgroundOpacity(Settings.ReadSettingOfType<double?>(BackgroundOpacityKey));
 
-    public static bool IsAppearanceSetting(string name) => name == ContentOpacityKey || name == BackgroundOpacityKey;
+    public static bool IsAppearanceSetting(string name) => name is ContentOpacityKey or BackgroundOpacityKey or UtilityBackgroundsKey;
 
-    public static OverlayAppearance ReadAppearance() => new(ContentOpacity, BackgroundOpacity);
+    public static OverlayAppearance ReadAppearance() => new(ContentOpacity, BackgroundOpacity)
+    {
+        UtilityBackgrounds = Settings.ReadSettingOfType<Dictionary<string, double>>(UtilityBackgroundsKey)
+    };
+
+    public static void SetUtilityBackground(string key, double? opacity)
+    {
+        var values = Settings.ReadSettingOfType<Dictionary<string, double>>(UtilityBackgroundsKey) ?? new();
+        if (NormalizeBackgroundOpacity(opacity) is double value)
+            values[key] = value;
+        else
+            values.Remove(key);
+        Settings.WriteSetting(UtilityBackgroundsKey, values);
+    }
 
     public static void SetContentOpacity(double opacity) =>
         Settings.WriteSetting(ContentOpacityKey, NormalizeContentOpacity(opacity));
@@ -45,7 +69,9 @@ public static class OverlayAppearanceSettings
     {
         SetContentOpacity(1);
         SetBackgroundOpacity(null);
+        Settings.WriteSetting(UtilityBackgroundsKey, new Dictionary<string, double>());
     }
+
 
     public static double ResolveBackgroundOpacity(bool locked, double lockedDefault, double unlockedDefault) =>
         ReadAppearance().ResolveBackgroundOpacity(locked, lockedDefault, unlockedDefault);

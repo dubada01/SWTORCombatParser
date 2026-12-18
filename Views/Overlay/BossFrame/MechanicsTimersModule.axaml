@@ -1,20 +1,31 @@
-﻿<UserControl x:Class="SWTORCombatParser.Views.Overlay.BossFrame.MechanicsTimersModule"
-             xmlns="https://github.com/avaloniaui"
-             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-             xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006" 
-             xmlns:d="http://schemas.microsoft.com/expression/blend/2008" 
-             xmlns:local="clr-namespace:SWTORCombatParser.Views.Overlay.BossFrame" xmlns:timers="clr-namespace:SWTORCombatParser.Views.Timers"
-                xmlns:vm="clr-namespace:SWTORCombatParser.ViewModels.Overlays.BossFrame"
-                x:DataType="vm:MechanicsTimersModuleViewModel"
-             mc:Ignorable="d" 
-             d:DesignHeight="450" d:DesignWidth="800">
-    <Grid>
+<UserControl x:Class="SWTORCombatParser.Views.Overlay.BossFrame.MechanicsTimersModule"
+             xmlns="https://github.com/avaloniaui" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:local="clr-namespace:SWTORCombatParser.Views.Overlay.BossFrame"
+             xmlns:timers="clr-namespace:SWTORCombatParser.Views.Timers"
+             xmlns:vm="clr-namespace:SWTORCombatParser.ViewModels.Overlays.BossFrame"
+             x:DataType="vm:MechanicsTimersModuleViewModel">
+    <StackPanel>
         <ItemsControl ItemsSource="{Binding UpcomingMechanics}">
+            <ItemsControl.ItemsPanel>
+                <ItemsPanelTemplate><local:HealthThresholdPanel/></ItemsPanelTemplate>
+            </ItemsControl.ItemsPanel>
             <ItemsControl.ItemTemplate>
                 <DataTemplate>
-                    <timers:HPTimerInstanceView/>
+                    <local:ThresholdLabel IsVisible="{Binding DisplayTimer}">
+                        <Grid ColumnDefinitions="Auto,*">
+                            <TextBlock Text="{Binding HealthTimerValue}" FontWeight="SemiBold" Foreground="{Binding TimerForeground}"
+                                       FontFamily="{StaticResource MainFont}" Margin="0,0,5,0"/>
+                            <TextBlock Grid.Column="1" Text="{Binding HealthTimerLabel}" Foreground="#EFF4F0"
+                                       FontFamily="{StaticResource MainFont}" TextTrimming="CharacterEllipsis"/>
+                        </Grid>
+                    </local:ThresholdLabel>
                 </DataTemplate>
             </ItemsControl.ItemTemplate>
         </ItemsControl>
-    </Grid>
+        <ItemsControl ItemsSource="{Binding Shields}">
+            <ItemsControl.ItemTemplate>
+                <DataTemplate><timers:HPTimerInstanceView/></DataTemplate>
+            </ItemsControl.ItemTemplate>
+        </ItemsControl>
+    </StackPanel>
 </UserControl>

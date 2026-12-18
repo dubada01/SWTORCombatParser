@@ -185,7 +185,7 @@ namespace SWTORCombatParser.ViewModels
                     _overlayViewModel!.OverlaysLocked = true;
             };
             _combatMonitorViewModel = new CombatMonitorViewModel();
-            _runRaceService = new RunRaceService();
+            _runRaceService = new RunRaceService(rememberComparison: true);
             _combatMonitorViewModel.OnHistoricalCombatsParsed += _runRaceService.ImportHistoricalCombats;
             _combatMonitorViewModel.OnMonitoringStateChanged += _runRaceService.SetMonitoringState;
             _runRaceService.Start();

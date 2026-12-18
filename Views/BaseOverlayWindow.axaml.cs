@@ -230,10 +230,16 @@ public partial class BaseOverlayWindow : Window
         // Keep the move/close controls legible while editing. Applying this to the
         // content also leaves Window.Opacity available for the raid OCR capture.
         ContentObject.Opacity = _appearance.ContentOpacity;
-        BackgroundArea.Opacity = _appearance.ResolveBackgroundOpacity(locked ?? _canClickThrough,
-            _viewModel.BackgroundLockedOpacity, _viewModel.BackgroundUnLockedOpacity);
+        var isLocked = locked ?? _canClickThrough;
+        var key = _viewModel._overlayName;
+        var background = isLocked ? _appearance.BackgroundFor(key) : null;
+        BackgroundArea.Opacity = isLocked ? background ?? _viewModel.BackgroundLockedOpacity : _viewModel.BackgroundUnLockedOpacity;
+        // A per-window override paints one backdrop. Stacking another translucent card
+        // over it would make the effective opacity higher than the selected percentage.
+        var custom = isLocked && _appearance.UtilityOverride(key).HasValue;
+        Classes.Set("UtilityBackground", custom);
         Resources["OverlaySurfaceBrush"] = new Avalonia.Media.SolidColorBrush(Avalonia.Media.Color.Parse("#101917"),
-            (locked ?? _canClickThrough) ? _appearance.BackgroundOpacity ?? 0.82 : 0.82);
+            custom ? 0 : background ?? 0.82);
     }
 
     private void OverlaySettingsChanged(string key)

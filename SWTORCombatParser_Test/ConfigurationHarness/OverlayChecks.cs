@@ -7,7 +7,9 @@ using Avalonia.Media;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
 using SWTORCombatParser.DataStructures;
+using SWTORCombatParser.DataStructures.Timers.HOT_Timers;
 using SWTORCombatParser.Model.Overlays;
+using SWTORCombatParser.Model.Timers;
 using SWTORCombatParser.Model.RunRace;
 using SWTORCombatParser.Model.SessionReview;
 using SWTORCombatParser.Utilities;
@@ -20,6 +22,8 @@ using SWTORCombatParser.ViewModels.RunRace;
 using SWTORCombatParser.ViewModels.Timers;
 using SWTORCombatParser.Views;
 using SWTORCombatParser.Views.Overlay;
+using SWTORCombatParser.Views.Overlay.BossFrame;
+using SWTORCombatParser.Views.RunRace;
 using SWTORCombatParser.Views.Timers;
 using Timer = SWTORCombatParser.DataStructures.Timer;
 
@@ -97,11 +101,87 @@ public sealed partial class ConfigurationHarnessApp
         window.Hide();
     }
 
+    private static void CheckSeverForceUpgrade()
+    {
+        const string id = "e3d03e0a-b453-43ec-8917-4c327fa28b3d";
+        Timer Load()
+        {
+            DotTimerLoader.TryLoadDots();
+            return DefaultOrbsTimersManager.GetDefaults("DOTS").Timers.Single(t => t.Id == id);
+        }
+
+        var dot = Load();
+        Program.Check(dot.Target == "NotLocalPlayer" && dot.TimerRev == 1 && dot.IsBuiltInDot,
+            "New Sever Force timers exclude the caster");
+        var player = new EntityInfo { Entity = new Entity { Id = 1, IsLocalPlayer = true } };
+        TriggerType Apply(EntityInfo target) => TriggerDetection.CheckForTrigger(new ParsedLogEntry
+        {
+            SourceInfo = player, TargetInfo = target,
+            Effect = new() { EffectType = EffectType.Apply, EffectId = 813226287693824 }
+        }, dot.Copy(), DateTime.Now, new(), target.Entity);
+        Program.Check(Apply(player) == TriggerType.None &&
+            Apply(new EntityInfo { Entity = new Entity { Id = 2 } }) == TriggerType.Start &&
+            Apply(new EntityInfo { Entity = new Entity { Id = 3 } }) == TriggerType.Start,
+            "Sever Force ignores self application and still tracks each enemy");
+
+        dot.TimerRev = 0;
+        dot.IsBuiltInDot = false;
+        dot.Target = "Any";
+        var custom = dot.Copy();
+        custom.Id = Guid.NewGuid().ToString();
+        custom.IsUserAddedTimer = true;
+        dot.Name = "Renamed DOT";
+        dot.TimerColor = Colors.SkyBlue;
+        dot.DurationSec = 23;
+        dot.IsEnabled = false;
+        DefaultOrbsTimersManager.SetSavedTimers(new() { dot, custom }, "DOTS");
+        var upgraded = Load();
+        Program.Check(upgraded.Target == "NotLocalPlayer" && upgraded.TimerRev == 1 &&
+            upgraded.Name == dot.Name && upgraded.TimerColor == dot.TimerColor &&
+            upgraded.DurationSec == 23 && !upgraded.IsEnabled, "Legacy upgrade preserves edited timer settings");
+        var copy = DefaultOrbsTimersManager.GetDefaults("DOTS").Timers.Single(t => t.Id == custom.Id);
+        Program.Check(copy.TimerRev == 0 && copy.Target == "Any", "Same-name custom DOT stays unchanged");
+        upgraded.Target = "Any";
+        DefaultOrbsTimersManager.SetSavedTimers(new() { upgraded, copy }, "DOTS");
+        Program.Check(Load().Target == "Any", "Later user edits survive a second startup");
+        dot.Target = "CurrentTarget";
+        DefaultOrbsTimersManager.SetSavedTimers(new() { dot, copy }, "DOTS");
+        Program.Check(Load().Target == "CurrentTarget", "Legacy custom targeting is preserved");
+    }
+
+    private static async Task CheckRaceComparisonPreference(Window main)
+    {
+        var store = new RunGhostStore(Path.Combine(Program.Output, "comparison-ghosts.json"));
+        RunRaceService OpenRace() => new(store, isOffline: () => true, rememberComparison: true);
+        using (var service = OpenRace())
+        {
+            var window = new RunRaceWindow(service) { ShowActivated = false };
+            window.Show(main);
+            await SettleOverlay();
+            var selector = window.GetVisualDescendants().OfType<ComboBox>()
+                .Single(box => box.Items.Contains(RunRaceService.MedianMode));
+            Program.Check(selector.SelectedItem as string == "Personal best", "First launch defaults to personal best");
+            foreach (var mode in new[] { "Latest run", RunRaceService.LeaderboardMode, "Personal best", RunRaceService.MedianMode })
+            {
+                selector.SelectedItem = mode;
+                await SettleOverlay();
+                using var reopened = OpenRace();
+                using var overlay = new RunRaceViewModel(reopened);
+                Program.Check(overlay.GhostMode == mode, $"Run Race restores {mode} before the first encounter");
+            }
+            window.Close();
+        }
+        Settings.WriteSetting("run_race_comparison", "unknown");
+        using var fallback = OpenRace();
+        Program.Check(fallback.Snapshot.GhostMode == "Personal best", "Unknown saved comparison uses personal best");
+    }
+
     private static async Task RunOverlayChecks(Window main)
     {
         Exception? failure = null;
         try
         {
+            CheckSeverForceUpgrade();
             var encounter = new EncounterTimerWindowViewModel("Encounter");
             typeof(EncounterTimerWindowViewModel).GetField("inBossRoom", Program.Private)!.SetValue(encounter, true);
             encounter.SwtorTimers.Add(OverlayTimer("Mass Affliction — move away from the group", 12.4, Colors.CornflowerBlue));
@@ -134,16 +214,24 @@ public sealed partial class ConfigurationHarnessApp
             Program.Check(OverlayPresentationSettings.Read("Encounter") == 0, "Discipline presentation changes do not change encounter presentation");
 
             var boss = new BossFrameConfigViewModel("BossFrame") { CombatDuration = "04:38", CombatDurationVisible = true };
-            var bossInfo = new EntityInfo { Entity = new Entity { Name = "Dread Master Brontes", Id = 123, LogId = 123, IsBoss = true }, MaxHP = 28_000_000, CurrentHP = 5_124_000 };
+            var bossInfo = new EntityInfo { Entity = new Entity { Name = "Dread Master Brontes", Id = 123, LogId = 123, IsBoss = true }, MaxHP = 28_000_000, CurrentHP = 6_524_000 };
             var bossRow = new BossFrameViewModel(bossInfo, false, 1);
             boss.BossesDetected.Add(bossRow);
             var hp = (HPModuleViewModel)bossRow.HPContent.DataContext!;
-            hp.CurrentTargetIndicatorVisible = true; hp.CurrentBossTarget = "Tanking-player-with-a-long-name"; hp.UpdateHP(5_124_000);
+            hp.CurrentTargetIndicatorVisible = true; hp.CurrentBossTarget = "Tanking-player-with-a-long-name"; hp.UpdateHP(bossInfo.CurrentHP);
             var second = new BossFrameViewModel(new EntityInfo { Entity = new Entity { Name = "Dread Master Brontes — Kephess clone", Id = 124, LogId = 124 }, MaxHP = 3_600_000 }, false, 1);
             boss.BossesDetected.Add(second);
             ((HPModuleViewModel)second.HPContent.DataContext!).UpdateHP(1900000);
             var dotModule = (DotModuleViewModel)bossRow.DOTSContent.DataContext!;
-            dotModule.ActiveDOTS.Add(OverlayTimer("Corrosive Dart", 14.8, Colors.MediumSeaGreen));
+            dotModule.PersonalDOTSAreEnabled = true;
+            var dart = OverlayTimer("Corrosive Dart", 14.8, Colors.MediumSeaGreen);
+            dart.SourceTimer.Effect = "3465720780292096";
+            await dart.LoadInfoIconAsync();
+            dart.MaxTimerValue = 24;
+            dotModule.ActiveDOTS.Add(dart);
+            var bleed = OverlayTimer("Bleed", 2.5, Colors.CornflowerBlue);
+            bleed.MaxTimerValue = 12;
+            dotModule.ActiveDOTS.Add(bleed);
             var mechanics = (MechanicsTimersModuleViewModel)bossRow.MechanicsModule.DataContext!;
             var healthTimer = OverlayTimer("Burn phase", 20, Colors.Goldenrod, TimerKeyType.EntityHP);
             healthTimer.SourceTimer.HPPercentage = 20; healthTimer.MaxTimerValue = 100;
@@ -151,6 +239,59 @@ public sealed partial class ConfigurationHarnessApp
             await CheckOverlayModes(boss, "boss", 360, 260);
             Program.Check(healthTimer.HealthTimerLabel == "Burn phase" && healthTimer.HealthTimerValue == "20%", "Boss mechanics show one clear health threshold alongside the name");
             boss._overlayWindow.Show();
+            await SettleOverlay();
+            var track = bossRow.HPContent.FindControl<Border>("HealthTrack")!;
+            var thresholds = bossRow.HPContent.GetVisualDescendants().OfType<HealthThresholdPanel>().Single();
+            var origin = thresholds.TranslatePoint(default, track)!.Value;
+            Program.Check(Math.Abs(origin.X) < 1 && Math.Abs(origin.Y - track.Bounds.Height) < 1 &&
+                Math.Abs(thresholds.Bounds.Width - track.Bounds.Width) < 1, "Thresholds share the HP bar's full bottom edge");
+            var dot = bossRow.HPContent.GetVisualDescendants().OfType<RaidDotInstance>().First();
+            var title = bossRow.HPContent.GetVisualDescendants().OfType<TextBlock>().First(t => t.Classes.Contains("BossLabel"));
+            Program.Check(dot.TranslatePoint(new Point(0, dot.Bounds.Height), title)!.Value.Y <= 0 &&
+                ((ISolidColorBrush)dot.FindControl<Border>("TimerBar")!.Background!).Color == dart.TimerColor,
+                "Personal DOTs sit above the title and use the configured timer color");
+            var nearby = OverlayTimer("Transition", 15, Colors.SkyBlue, TimerKeyType.EntityHP);
+            nearby.SourceTimer.HPPercentage = 15;
+            mechanics.UpcomingMechanics.Add(nearby);
+            await SettleOverlay();
+            Program.Check(thresholds.Children.Count == 2 && thresholds.Children[0].Bounds.Bottom <= thresholds.Children[1].Bounds.Top,
+                "Nearby HP thresholds keep their labels on separate lines");
+            Program.Snapshot(boss._overlayWindow, "boss-nearby");
+            mechanics.UpcomingMechanics.Remove(nearby);
+            var fill = (ScaleTransform)dot.FindControl<Border>("TimerBar")!.RenderTransform!;
+            var warning = dot.FindControl<Border>("ExpiryWarning")!;
+            dart.TimerValue = 3;
+            await SettleOverlay();
+            Program.Check(!warning.IsVisible && Math.Abs(fill.ScaleX - 3d / 24) < .001 &&
+                !dot.GetVisualDescendants().OfType<TextBlock>().Any(), "DOTs show only the remaining fill at three seconds");
+            dart.TimerValue = 2.9;
+            await SettleOverlay();
+            Program.Check(warning.IsVisible && fill.ScaleX < 3d / 24, "DOT warning appears below three seconds");
+            dart.TriggerTimeTimer(TimeUtility.CorrectedTime);
+            await SettleOverlay();
+            var refreshed = fill.ScaleX;
+            await Task.Delay(350);
+            Program.Check(!warning.IsVisible && refreshed > .9 && fill.ScaleX < refreshed &&
+                Math.Abs(fill.ScaleX - dart.CurrentRatio) < .001, "Live DOT fill counts down and clears the warning on refresh");
+            using (var icon = new Avalonia.Media.Imaging.RenderTargetBitmap(new PixelSize(16, 16)))
+            {
+                const ulong testId = 3465720780292096;
+                var added = IconGetter.IconDict.TryAdd(testId, icon);
+                await dart.LoadInfoIconAsync();
+                await SettleOverlay();
+                var image = dot.GetVisualDescendants().OfType<Image>().Single();
+                var bar = dot.FindControl<Border>("TimerBar")!;
+                Program.Check(image.IsVisible && image.Source != null && image.Bounds.Width > 0 &&
+                    image.TranslatePoint(new Point(image.Bounds.Width, 0), bar)!.Value.X <= 0,
+                    "A loaded DOT icon appears to the left of the mini bar");
+                if (added)
+                {
+                    IconGetter.IconDict.TryRemove(testId, out _);
+                    dart.SourceTimer.Effect = "";
+                    await dart.LoadInfoIconAsync();
+                }
+            }
+            dart.Dispose();
             boss.OverlaysMoveable = true;
             await SettleOverlay();
             var decrease = boss._overlayWindow.GetVisualDescendants().OfType<Button>().Single(b => b.Name == "DecreaseScale");
@@ -189,6 +330,7 @@ public sealed partial class ConfigurationHarnessApp
             challenge.ActiveChallengeInstances.Add(challengeRow);
             await CheckOverlayModes(challenge, "challenges", 360, 210);
 
+            await CheckRaceComparisonPreference(main);
             using var raceService = new RunRaceService(new RunGhostStore(Path.Combine(Program.Output, "overlay-ghosts.json")), isOffline: () => true);
             using var race = new RunRaceOverlayViewModel(raceService);
             typeof(RunRaceViewModel).GetMethod("OnUpdated", Program.Private)!.Invoke(race.Race, new object[] {
@@ -204,6 +346,36 @@ public sealed partial class ConfigurationHarnessApp
             var settingsModel = new OverlayViewModel(session, raceService);
             var settingsWindow = new OverlayView(settingsModel);
             settingsWindow.Show(main);
+            settingsWindow.FindControl<TabControl>("ConfigurationTabs")!.SelectedIndex = 1;
+            var utility = settingsWindow.FindControl<ComboBox>("BackgroundUtility")!;
+            var custom = settingsWindow.FindControl<CheckBox>("UtilityOverride")!;
+            var opacity = settingsWindow.FindControl<Slider>("UtilityOpacity")!;
+            var raid = settingsModel.RaidFrameConfig.Overlay;
+            raid.OverlaysMoveable = true;
+            raid.OverlaysMoveable = false;
+            var raidBackground = raid._overlayWindow.FindControl<Border>("BackgroundArea")!;
+            OverlayAppearanceSettings.SetBackgroundOpacity(.65);
+            await SettleOverlay();
+            Program.Check(utility.ItemCount == 15 && settingsModel.BackgroundUtility.BackgroundKey == "RaidFrame" &&
+                raidBackground.Opacity == 0 && !opacity.IsEnabled, "Raid HOTs ignore global backgrounds by default");
+            custom.IsChecked = true;
+            await SettleOverlay();
+            opacity.Value = 30;
+            await SettleOverlay();
+            Program.Check(Math.Abs(raidBackground.Opacity - .3) < .001, "Explicit Raid HOTs background updates live");
+            Program.Snapshot(settingsWindow, "utility-background");
+            utility.SelectedItem = settingsModel.AvailableUtilityOverlays.Single(o => o.Type == UtilityOverlayType.RunRace);
+            await SettleOverlay();
+            Program.Check(custom.IsChecked == false && opacity.Value == 65, "Other utility windows inherit the global value");
+            custom.IsChecked = true;
+            await SettleOverlay();
+            opacity.Value = 0;
+            await SettleOverlay();
+            Program.Check(race._overlayWindow.FindControl<Border>("BackgroundArea")!.Opacity == 0 &&
+                Math.Abs(raidBackground.Opacity - .3) < .001, "Utility backgrounds remain independent");
+            OverlayAppearanceSettings.Reset();
+            await SettleOverlay();
+            Program.Check(raidBackground.Opacity == 0 && !opacity.IsEnabled, "Reset clears utility overrides");
             settingsWindow.FindControl<TabControl>("ConfigurationTabs")!.SelectedIndex = 2;
             await SettleOverlay();
             var overlayChoice = settingsWindow.FindControl<ComboBox>("PresentationOverlay")!;

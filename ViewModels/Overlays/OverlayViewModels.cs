@@ -73,6 +73,45 @@ namespace SWTORCombatParser.ViewModels.Overlays
         
         public ObservableCollection<OverlayOptionViewModel> AvailableGeneralOverlays { get; set; } = new();
         public ObservableCollection<UtilityOverlayOptionViewModel> AvailableUtilityOverlays { get; set; } = new();
+        private UtilityOverlayOptionViewModel? _backgroundUtility;
+        public UtilityOverlayOptionViewModel BackgroundUtility
+        {
+            get => _backgroundUtility ?? AvailableUtilityOverlays.First(o => o.Type == UtilityOverlayType.RaidHot);
+            set
+            {
+                if (value == null || value == BackgroundUtility) return;
+                this.RaiseAndSetIfChanged(ref _backgroundUtility, value);
+                RefreshUtilityBackground();
+            }
+        }
+
+        public bool OverrideUtilityBackground
+        {
+            get => OverlayAppearanceSettings.ReadAppearance().UtilityOverride(BackgroundUtility.BackgroundKey).HasValue;
+            set
+            {
+                if (value == OverrideUtilityBackground) return;
+                OverlayAppearanceSettings.SetUtilityBackground(BackgroundUtility.BackgroundKey,
+                    value ? UtilityBackgroundPercent / 100 : null);
+                RefreshUtilityBackground();
+            }
+        }
+
+        public double UtilityBackgroundPercent
+        {
+            get => (OverlayAppearanceSettings.ReadAppearance().BackgroundFor(BackgroundUtility.BackgroundKey) ?? BaseOverlayViewModel.DefaultLockedOpacity) * 100;
+            set
+            {
+                if (OverrideUtilityBackground && Math.Abs(value - UtilityBackgroundPercent) > 0.001)
+                    OverlayAppearanceSettings.SetUtilityBackground(BackgroundUtility.BackgroundKey, value / 100);
+            }
+        }
+
+        private void RefreshUtilityBackground()
+        {
+            this.RaisePropertyChanged(nameof(OverrideUtilityBackground));
+            this.RaisePropertyChanged(nameof(UtilityBackgroundPercent));
+        }
         public List<LeaderboardType> LeaderboardTypes { get; set; } = new();
         public LeaderboardType SelectedLeaderboardType
         {
@@ -162,6 +201,7 @@ namespace SWTORCombatParser.ViewModels.Overlays
                 this.RaisePropertyChanged(nameof(ContentOpacityPercent));
                 this.RaisePropertyChanged(nameof(UseCustomBackground));
                 this.RaisePropertyChanged(nameof(BackgroundOpacityPercent));
+                RefreshUtilityBackground();
             });
         }
         private void SetOverlaysScale()

@@ -37,7 +37,7 @@ public abstract class BaseOverlayViewModel:ReactiveObject
     internal void RefreshPresentation() => this.RaisePropertyChanged(nameof(PresentationIndex));
     private UserControl _mainContent;
     private bool _inConversation;
-    private static double _defaultLockedOpacity = 0.066;
+    internal const double DefaultLockedOpacity = 0.066;
     private static double _defaultUnLockedOpacity = 0.75;
     protected bool _isHidden = true;
 
@@ -52,7 +52,7 @@ public abstract class BaseOverlayViewModel:ReactiveObject
         }
     }
 
-    public double BackgroundLockedOpacity { get; set; } = _defaultLockedOpacity;
+    public double BackgroundLockedOpacity { get; set; } = DefaultLockedOpacity;
     public double BackgroundUnLockedOpacity { get; set; } = _defaultUnLockedOpacity;
 
     protected void UpdateVisibility()

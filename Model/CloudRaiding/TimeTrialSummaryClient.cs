@@ -11,29 +11,37 @@ using System.Threading.Tasks;
 
 namespace SWTORCombatParser.Model.CloudRaiding;
 
+public enum TimeTrialStatistic { FastestTenPercent, Median }
+
 public sealed class TimeTrialSummary
 {
     [JsonRequired] public int SampleCount { get; set; }
-    [JsonRequired] public int StartSeconds { get; set; }
-    [JsonRequired] public int EndSeconds { get; set; }
+    [JsonRequired] public double StartSeconds { get; set; }
+    [JsonRequired] public double EndSeconds { get; set; }
 
-    // Same nearest-rank definition as PostgreSQL percentile_disc(0.1).
     // Start/end are independent distributions; preserve ties and their frequency.
-    public static TimeTrialSummary FromEntries(IReadOnlyCollection<TimeTrialLeaderboardEntry> entries)
+    public static TimeTrialSummary FromEntries(IReadOnlyCollection<TimeTrialLeaderboardEntry> entries,
+        TimeTrialStatistic statistic = TimeTrialStatistic.FastestTenPercent)
     {
         var valid=entries.Where(entry=>entry is not null && entry.StartSeconds>=0 &&
             entry.EndSeconds>=entry.StartSeconds && entry.EndSeconds>0).ToArray();
         if (valid.Length==0) return new();
-        int index=(int)Math.Ceiling(valid.Length*.1)-1;
+        double Timing(Func<TimeTrialLeaderboardEntry, int> select)
+        {
+            var sorted = valid.Select(select).Order().ToArray();
+            if (statistic == TimeTrialStatistic.Median)
+                return ((double)sorted[(sorted.Length - 1) / 2] + sorted[sorted.Length / 2]) / 2;
+            // Match PostgreSQL percentile_disc(0.1).
+            return sorted[(int)Math.Ceiling(sorted.Length * .1) - 1];
+        }
         return new() { SampleCount=valid.Length,
-            StartSeconds=valid.Select(x=>x.StartSeconds).OrderBy(x=>x).ElementAt(index),
-            EndSeconds=valid.Select(x=>x.EndSeconds).OrderBy(x=>x).ElementAt(index) };
+            StartSeconds=Timing(x=>x.StartSeconds), EndSeconds=Timing(x=>x.EndSeconds) };
     }
 }
 
 public sealed class TimeTrialSummaryClient
 {
-    private sealed record Key(string Api,string Boss,string Encounter,string Difficulty,string Players);
+    private sealed record Key(string Api,string Boss,string Encounter,string Difficulty,string Players,TimeTrialStatistic Statistic);
     private sealed record Saved(TimeTrialSummary Value,DateTimeOffset FreshUntil,DateTimeOffset ValidUntil);
     private readonly HttpClient _http;
     private readonly TimeProvider _clock;
@@ -51,11 +59,12 @@ public sealed class TimeTrialSummaryClient
         return GetAsync(api,boss,encounter,difficulty,players).WaitAsync(cancellationToken);
     }
 
-    public Task<TimeTrialSummary> GetAsync(string api,string boss,string encounter,string difficulty,string players)
+    public Task<TimeTrialSummary> GetAsync(string api,string boss,string encounter,string difficulty,string players,
+        TimeTrialStatistic statistic = TimeTrialStatistic.FastestTenPercent)
     {
         if (new[]{api,boss,encounter,difficulty,players}.Any(string.IsNullOrWhiteSpace))
             return Task.FromResult(new TimeTrialSummary());
-        var key=new Key(api.TrimEnd('/'),boss,encounter,difficulty,players);
+        var key=new Key(api.TrimEnd('/'),boss,encounter,difficulty,players,statistic);
         lock (_sync)
         {
             var now=_clock.GetUtcNow();
@@ -77,10 +86,11 @@ public sealed class TimeTrialSummaryClient
             await _slots.WaitAsync(timeout.Token).ConfigureAwait(false); acquired=true;
             var query="?bossfightName="+Uri.EscapeDataString(key.Boss)+"&encounter="+Uri.EscapeDataString(key.Encounter)+
                 "&difficulty="+Uri.EscapeDataString(key.Difficulty)+"&playerCount="+Uri.EscapeDataString(key.Players);
-            using var response=await _http.GetAsync(key.Api+"/trial_leaderboard/summary"+query,timeout.Token).ConfigureAwait(false);
-            if(response.StatusCode==HttpStatusCode.NotFound)
+            // The summary endpoint only returns the fastest decile.
+            using var response = key.Statistic == TimeTrialStatistic.Median ? null :
+                await _http.GetAsync(key.Api+"/trial_leaderboard/summary"+query,timeout.Token).ConfigureAwait(false);
+            if(response == null || response.StatusCode==HttpStatusCode.NotFound)
             {
-                // Only an older server triggers the expensive fallback, never a transient outage.
                 using var legacy=await _http.GetAsync(key.Api+"/trial_leaderboard/getEntriesForBossFull"+query,timeout.Token).ConfigureAwait(false);
                 legacy.EnsureSuccessStatusCode();
                 var entries=await legacy.Content.ReadFromJsonAsync<List<RawTimeTrialEntry?>>(cancellationToken:timeout.Token).ConfigureAwait(false)
@@ -94,7 +104,7 @@ public sealed class TimeTrialSummaryClient
                     string.Equals(entry.Difficulty,key.Difficulty,StringComparison.OrdinalIgnoreCase) &&
                     string.Equals(entry.PlayerCount,key.Players,StringComparison.OrdinalIgnoreCase))
                     .Select(entry=>new TimeTrialLeaderboardEntry
-                    { StartSeconds=entry!.StartSeconds!.Value,EndSeconds=entry.EndSeconds!.Value }).ToArray());
+                    { StartSeconds=entry!.StartSeconds!.Value,EndSeconds=entry.EndSeconds!.Value }).ToArray(), key.Statistic);
             }
             else
             {

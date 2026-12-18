@@ -86,11 +86,14 @@ namespace SWTORCombatParser.ViewModels.Timers
             set
             {
                 _maxTimerValue = value;
+                this.RaisePropertyChanged(nameof(CurrentRatio));
                 this.RaisePropertyChanged(nameof(TimerDuration));
             }
         }
         public double OverlayOpacity { get; set; }
-        public double CurrentRatio => double.IsNaN(TimerValue / MaxTimerValue) ? 0 : (TimerValue / MaxTimerValue);
+        public double CurrentRatio => MaxTimerValue > 0 && double.IsFinite(TimerValue)
+            ? Math.Clamp(TimerValue / MaxTimerValue, 0, 1) : 0;
+        public bool ShowDotWarning => TimerValue is > 0 and < 3;
         public TimeSpan TimerDuration { get; set; }
         public Color TimerColor => SourceTimer.TimerColor;
         public SolidColorBrush TimerForeground => new SolidColorBrush(TimerColor);
@@ -132,7 +135,10 @@ namespace SWTORCombatParser.ViewModels.Timers
         {
             get => timerValue; set
             {
+                var wasWarning = ShowDotWarning;
                 timerValue = value;
+                if (wasWarning != ShowDotWarning)
+                    this.RaisePropertyChanged(nameof(ShowDotWarning));
 
                 if (MaxTimerValue == 0 || TimerValue < 0 || TimerValue > MaxTimerValue)
                 {
@@ -143,8 +149,8 @@ namespace SWTORCombatParser.ViewModels.Timers
                 this.RaisePropertyChanged(nameof(TimerDuration));
                 this.RaisePropertyChanged(nameof(OverlayTimerValue));
                 this.RaisePropertyChanged(nameof(HealthTimerValue));
-                if (SourceTimer.TriggerType != TimerKeyType.AbsorbShield) return;
                 this.RaisePropertyChanged(nameof(CurrentRatio));
+                if (SourceTimer.TriggerType != TimerKeyType.AbsorbShield) return;
                 this.RaisePropertyChanged(nameof(TimerName));
                 this.RaisePropertyChanged(nameof(HealthTimerLabel));
             }
@@ -238,7 +244,6 @@ namespace SWTORCombatParser.ViewModels.Timers
             SourceTimer = swtorTimer;
             MaxTimerValue = swtorTimer.DurationSec;
             TimerValue = swtorTimer.DurationSec;
-            this.RaisePropertyChanged(nameof(CurrentRatio));
 
             _updateIntervalMs = !swtorTimer.IsAlert ? 100 : 3000;
             
@@ -315,7 +320,6 @@ namespace SWTORCombatParser.ViewModels.Timers
                 TimerValue    = MaxTimerValue + offset;
                 _lastUpdateTime = TimeUtility.CorrectedTime;
 
-                this.RaisePropertyChanged(nameof(CurrentRatio));
                 this.RaisePropertyChanged(nameof(TimerValue));
 
                 isActive    = true;

@@ -5,7 +5,7 @@
              x:Class="SWTORCombatParser.Views.SessionReview.SessionSummaryOverlayView"
              x:DataType="vm:SessionSummaryOverlayViewModel">
     <Viewbox Stretch="Uniform">
-        <Border Width="470" Padding="14,11" Background="#D0111D18" BorderBrush="#4C6D5D" BorderThickness="1" CornerRadius="8">
+        <Border Width="470" Padding="14,11" Classes="SessionPanel" BorderBrush="#4C6D5D" BorderThickness="1" CornerRadius="8">
             <StackPanel Spacing="9">
                 <Grid ColumnDefinitions="*,Auto">
                     <TextBlock Text="SESSION SUMMARY · YOU" Foreground="#A9C7B7" FontSize="10" FontWeight="SemiBold"/>
