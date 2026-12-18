@@ -65,7 +65,8 @@ timestamp service. Certificate private keys are never copied into the package.
 
 GITHUB RELEASES AND WEBSITE
 
-1. Commit/review the intended release source and tag that exact version.
+1. Follow build/DOWNLOAD-MANIFEST.txt to merge the source into master, tag
+   the build commit and link it in the release notes.
 2. Build from that source, test, and create a draft GitHub Release for its tag.
 3. Upload Orbs-<version>-windows-x64.msi and its .sha256 sidecar from release.
 4. Publish the release when ready, using the matching v<version> tag.

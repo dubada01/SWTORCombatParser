@@ -1,5 +1,8 @@
 ORBS STORE PACKAGING
 
+Follow build/DOWNLOAD-MANIFEST.txt for source publication and tagging before
+submitting a new Store build. Keep the build commit ID with the submission.
+
 Orbs remains a full-trust desktop application in an AppX/MSIX package. It is not
 being converted into a UWP application. Windows activates Orbs.exe directly;
 Program.Main sets the working directory before loading assets/native libraries.

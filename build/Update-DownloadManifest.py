@@ -9,6 +9,7 @@ import re
 import urllib.error
 import urllib.parse
 import urllib.request
+import xml.etree.ElementTree as ET
 
 REPOSITORY = "dubada01/SWTORCombatParser"
 BRANCH = "downloads"
@@ -33,7 +34,23 @@ def fetch_checksum(url):
         return response.read(65537).decode("utf-8")
 
 
-def reconcile(manifest, releases, read_checksum=fetch_checksum):
+def verify_source(github, release):
+    tag = release["tag_name"]
+    sha = github.request(f"commits/{tag}")["sha"]
+    link = f"https://github.com/{REPOSITORY}/commit/{sha}"
+    if link not in (release.get("body") or ""):
+        raise ValueError(f"{tag} release notes must link to the build commit {link}")
+    comparison = github.request(f"compare/{sha}...master?per_page=1")
+    if comparison["status"] not in ("identical", "ahead"):
+        raise ValueError(f"{tag} build commit {sha} has not been merged into master")
+    project = github.request(f"contents/SWTORCombatParser.csproj?ref={sha}")
+    # The runtime selects the third component (0 Windows, 1 macOS, 2 Linux).
+    prefix = ET.fromstring(base64.b64decode(project["content"])).findtext("PropertyGroup/VersionPrefix")
+    if not prefix or prefix.strip().split(".")[:2] != tag[1:].split(".")[:2]:
+        raise ValueError(f"{tag} does not match project version {prefix}")
+
+
+def reconcile(manifest, releases, read_checksum=fetch_checksum, check_source=None):
     if manifest.get("schemaVersion") != 1 or not isinstance(manifest.get("downloads"), dict):
         raise ValueError("Unsupported download manifest")
     result = copy.deepcopy(manifest)
@@ -54,13 +71,16 @@ def reconcile(manifest, releases, read_checksum=fetch_checksum):
             if any(item.get("state") != "uploaded" or item.get("size", 0) <= 0 for item in (asset, sidecar)):
                 continue
             if source_id not in candidates or version_tuple(version) > version_tuple(candidates[source_id][0]):
-                candidates[source_id] = (version, release["tag_name"], asset, sidecar)
+                candidates[source_id] = (version, release, asset, sidecar)
             break
 
-    for source_id, (version, tag, asset, sidecar) in candidates.items():
+    for source_id, (version, release, asset, sidecar) in candidates.items():
+        tag = release["tag_name"]
         current = result["downloads"].get(source_id, {})
         if current and version_tuple(version) < version_tuple(current["version"]):
             continue
+        if check_source and version_tuple(version) >= (2, 11, 0):
+            check_source(release)
         url = download_url(tag, asset["name"])
         sidecar_url = download_url(tag, sidecar["name"])
         if asset.get("browser_download_url") != url or sidecar.get("browser_download_url") != sidecar_url:
@@ -118,7 +138,7 @@ def main():
     for attempt in range(3):
         source = github.request(f"contents/downloads.json?ref={BRANCH}")
         current = json.loads(base64.b64decode(source["content"]))
-        updated = reconcile(current, releases)
+        updated = reconcile(current, releases, check_source=lambda release: verify_source(github, release))
         if updated == current:
             print("Download manifest already matches the verified stable releases")
             return

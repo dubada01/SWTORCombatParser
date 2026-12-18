@@ -1,3 +1,20 @@
+Release source checklist
+
+1. Push the release source branch and merge its pull request into master.
+   Fetch origin and use a clean checkout of the resulting master commit.
+2. Record git rev-parse HEAD before building. Build and test that checkout.
+   Push the platform tag at the recorded SHA before creating a release.
+   Verify the remote tag with git ls-remote origin refs/tags/<tag>.
+3. Include https://github.com/dubada01/SWTORCombatParser/commit/<full-sha>
+   in the release notes, substituting the recorded 40-character commit ID.
+4. Upload the binaries and checksum files, verify their digests and publish.
+   Confirm the download workflow succeeds and check the live URLs and hashes.
+
+For versions starting at 2.11 the website updater checks the tag against the
+release notes, master history and project version. If a check fails, the
+existing download list stays in place. Resolve the discrepancy and rerun
+the updater. This check cannot determine which checkout built a binary.
+
 Installer dropdown updates
 
 Published stable GitHub releases update the independent downloads branch of this
