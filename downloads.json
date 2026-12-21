@@ -1,16 +1,16 @@
 {
   "schemaVersion": 1,
-  "updatedAt": "2026-12-18T18:18:15Z",
+  "updatedAt": "2026-12-21T04:41:39.372271Z",
   "downloads": {
     "windows-store": {
       "version": "2.11.0",
       "url": "https://apps.microsoft.com/detail/9P63T6ZQMHBZ"
     },
     "windows-msi": {
-      "version": "2.11.0",
-      "url": "https://github.com/dubada01/SWTORCombatParser/releases/download/v2.11.0/Orbs-2.11.0-windows-x64.msi",
-      "sha256": "9505621657574a992a1a6b0fbe36c2e2d35bd9005ff73999bcd0872b049a9b34",
-      "releaseTag": "v2.11.0"
+      "version": "2.12.0",
+      "url": "https://github.com/dubada01/SWTORCombatParser/releases/download/v2.12.0/Orbs-2.12.0-windows-x64.msi",
+      "sha256": "a096ef7887ceac4b6941c8df42f85368a649fee57096fec4ff1108dd9f255557",
+      "releaseTag": "v2.12.0"
     },
     "macos-arm64": {
       "version": "2.5.1",
