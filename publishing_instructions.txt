@@ -93,3 +93,21 @@ English (US) Store listing's "What's new" text.
 If you stop using local test builds, uninstall "Orbs (Packaging Test)" through
 Windows Installed Apps. The public test certificate can be removed separately
 from LocalMachine\TrustedPeople when no other local test packages need it.
+
+STORE NAME VERIFICATION
+
+Partner Center can show the internal primary name ZarnParse during PendingCommit
+and CommitStarted. For the English (United States) listing, the processed name
+comes from the en-US package. The publisher checks the embedded manifest, the
+published and cloned listings, and the update response before accepting that
+specific draft fallback. Do not discard a submission because of this warning.
+
+Run the following with the ID returned by Submit:
+
+  .\build\Publish-StorePackage.ps1 -Action Status -Target Production -SubmissionId <id>
+
+Confirm Old Republic: Battle Parser and the expected LatestX64 after package
+processing. Only update the website Store version once the status is Published.
+Keep the upload and platform tag unchanged when retrying the same binary.
+
+https://learn.microsoft.com/windows/apps/publish/publish-your-app/msix/add-and-edit-store-listing-info
