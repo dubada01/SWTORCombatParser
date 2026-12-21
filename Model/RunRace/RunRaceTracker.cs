@@ -27,7 +27,7 @@ public sealed record RunRaceSnapshot(RunCohort? Cohort, DateTime Entered, double
 {
     public int Kills => Checkpoints.Count(checkpoint => checkpoint.Seconds.HasValue);
     public static RunRaceSnapshot Empty { get; } = new(null, default, 0, Array.Empty<RaceCheckpoint>(), 0, false, null,
-        "Personal best", "Enter a Story operation or flashpoint to start a run.");
+        "Personal best", "Enter a Story operation, flashpoint or uprising to start a run.");
 }
 
 /// <summary>Area-entry timing. The encounter's final boss completes the observed route, including optional skips.</summary>

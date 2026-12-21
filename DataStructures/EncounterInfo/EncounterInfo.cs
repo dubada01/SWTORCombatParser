@@ -12,7 +12,8 @@ namespace SWTORCombatParser.DataStructures.EncounterInfo
         Warzone,
         Huttball,
         Arena,
-        OpenWorld
+        OpenWorld,
+        Uprising
     }
     public class BossInfo
     {
@@ -40,8 +41,12 @@ namespace SWTORCombatParser.DataStructures.EncounterInfo
             set => targetsRequiredForKill = value;
         }
 
+        // Each required NPC can have several IDs for different forms of the same boss.
+        public long[][] RequiredTargetGroups { get; set; }
         internal bool HasRequiredDeaths(IReadOnlySet<long> deadTargets) => TargetsRequiredForKill.Count > 0 &&
-            (IsOpenWorld ? TargetsRequiredForKill.Any(deadTargets.Contains) : TargetsRequiredForKill.All(deadTargets.Contains));
+            (RequiredTargetGroups is { Length: > 0 }
+                ? RequiredTargetGroups.All(group => group.Any(deadTargets.Contains))
+                : IsOpenWorld ? TargetsRequiredForKill.Any(deadTargets.Contains) : TargetsRequiredForKill.All(deadTargets.Contains));
     }
 
     public class MapInfo
@@ -78,6 +83,7 @@ namespace SWTORCombatParser.DataStructures.EncounterInfo
                 Name = source.Name,
                 BossNames = source.BossNames,
                 BossIds = source.BossIds,
+                RequiredTargetGroups = source.RequiredTargetGroups,
                 UseVeteranIdsForMaster = source.UseVeteranIdsForMaster,
                 EncounterType = source.EncounterType,
                 BossInfos = source.BossInfos,
@@ -109,6 +115,8 @@ namespace SWTORCombatParser.DataStructures.EncounterInfo
 
 
         public EncounterType EncounterType { get; set; }
+        public bool IsFourPlayer => EncounterType is EncounterType.Flashpoint or EncounterType.Uprising;
+        public Dictionary<string, long[][]> RequiredTargetGroups { get; set; }
         public bool UseVeteranIdsForMaster { get; set; } = true;
         public string LogName { get; set; }
         public AreaAlias[] AreaAliases { get; set; } = System.Array.Empty<AreaAlias>();
@@ -151,6 +159,7 @@ namespace SWTORCombatParser.DataStructures.EncounterInfo
                     {
                         EncounterName = name,
                         TargetIds = targets.ToList(),
+                        RequiredTargetGroups = RequiredTargetGroups?.GetValueOrDefault(name),
                         TargetsRequiredForKill = requiredModes?.GetValueOrDefault(mode)?.ToList() ?? new List<long>(),
                         AbilityRequiredForKill = abilityModes?.GetValueOrDefault(mode) ?? 0
                     });
@@ -178,12 +187,12 @@ namespace SWTORCombatParser.DataStructures.EncounterInfo
             return UseVeteranIdsForMaster && Difficutly == "Master" && size != "4" ? $"Veteran {size}" : mode;
         }
         public bool IsBossEncounter => BossInfos?.Count != 0 && !IsOpenWorld;
-        public bool IsPvpEncounter => (int)EncounterType >= 4 && !IsOpenWorld;
+        public bool IsPvpEncounter => EncounterType is EncounterType.Warzone or EncounterType.Huttball or EncounterType.Arena;
         public List<BossInfo> BossInfos { get; set; } = new List<BossInfo>();
 
         private string GetNamePlus()
         {
-            if ((int)EncounterType < 4)
+            if (!IsPvpEncounter && !IsOpenWorld)
             {
                 return Name + $" {{{NumberOfPlayer} {Difficutly}}}";
             }

@@ -28,30 +28,13 @@ namespace SWTORCombatParser.Utilities
             listOfEncounters.AddRange(lairs);
             listOfEncounters.Add(new EncounterInfo { Name = "--Flashpoints--" });
             listOfEncounters.AddRange(flashpoints);
+            listOfEncounters.Add(new EncounterInfo { Name = "--Uprisings--" });
+            listOfEncounters.AddRange(encounters.Where(e => e.EncounterType == EncounterType.Uprising).OrderBy(e => e.Name));
             listOfEncounters.Add(new EncounterInfo { Name = "--Open World--"});
             listOfEncounters.Add(encounters.First(e => e.Name == "Open World"));
             return listOfEncounters;
         }
-        private static List<string> GetSortedEncountersByType()
-        {
-            var encounters = EncounterLoader.SupportedEncounters;
-            var flashpoints = encounters.Where(e => e.EncounterType == EncounterType.Flashpoint).OrderBy(f => f.Name);
-            var flashpointNames = flashpoints.Select(f => f.Name);
-            var operations = encounters.Where(e => e.EncounterType == EncounterType.Operation).OrderBy(o => o.Name);
-            var operationNames = operations.Select(o => o.Name);
-            var lairs = encounters.Where(e => e.EncounterType == EncounterType.Lair).OrderBy(l => l.Name);
-            var lairNames = lairs.Select(l => l.Name);
-            var listOfEncounters = new List<string>();
-            listOfEncounters.Add("--Operations--");
-            listOfEncounters.AddRange(operationNames);
-            listOfEncounters.Add("--Lairs--");
-            listOfEncounters.AddRange(lairNames);
-            listOfEncounters.Add("--Flashpoints--");
-            listOfEncounters.AddRange(flashpointNames);
-            listOfEncounters.Add("--Open World--");
-            listOfEncounters.Add(encounters.First(e => e.EncounterType == EncounterType.OpenWorld).Name);
-            return listOfEncounters;
-        }
+        private static List<string> GetSortedEncountersByType() => GetSortedEncounterInfos().Select(e => e.Name).ToList();
         public static List<string> GetBossesForEncounter(string encounter)
         {
             var encounters = EncounterLoader.SupportedEncounters;

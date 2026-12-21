@@ -1,0 +1,398 @@
+[
+  {
+    "Name": "Crimson Fang",
+    "LogName": "Crimson Fang",
+    "LogId": 833571547775756,
+    "EncounterType": "Uprising",
+    "BossNames": [
+      "Jor \"Oneshot\" Mesok",
+      "Takkan Russco",
+      "KT-55 and PR-98~?~KT-55|PR-98",
+      "Elarea Aldraste"
+    ],
+    "BossIds": {
+      "Jor \"Oneshot\" Mesok": {
+        "All": [
+          3935182180581376
+        ]
+      },
+      "Takkan Russco": {
+        "All": [
+          3935259489992704
+        ]
+      },
+      "KT-55 and PR-98": {
+        "All": [
+          3940791407869952,
+          3940795702837248
+        ]
+      },
+      "Elarea Aldraste": {
+        "All": [
+          3935242310123520
+        ]
+      }
+    }
+  },
+  {
+    "Name": "Destroyer of Worlds",
+    "LogName": "Cult of Gethul",
+    "LogId": 833571547775751,
+    "EncounterType": "Uprising",
+    "BossNames": [
+      "Chief Engineer Penzaren",
+      "Skurr and Velloc~?~Skurr|Velloc",
+      "The Caller in the Dark",
+      "Jedi Master Adelade~?~Jedi Master Adelade|Dark Echo"
+    ],
+    "BossIds": {
+      "Chief Engineer Penzaren": {
+        "All": [
+          3958752961101824
+        ]
+      },
+      "Skurr and Velloc": {
+        "All": [
+          3980365236535296,
+          4064044084363264,
+          3980360941568000,
+          4064048379330560
+        ]
+      },
+      "The Caller in the Dark": {
+        "All": [
+          4061488578822144
+        ]
+      },
+      "Jedi Master Adelade": {
+        "All": [
+          3958757256069120,
+          4084874675748864
+        ]
+      }
+    },
+    "RequiredTargetGroups": {
+      "Skurr and Velloc": [
+        [
+          3980365236535296,
+          4064044084363264
+        ],
+        [
+          3980360941568000,
+          4064048379330560
+        ]
+      ]
+    },
+    "RequiredIdsForKill": {
+      "Jedi Master Adelade": {
+        "All": [
+          3958757256069120
+        ]
+      }
+    }
+  },
+  {
+    "Name": "Divided We Fall",
+    "LogName": "The Works",
+    "LogId": 833571547775760,
+    "EncounterType": "Uprising",
+    "BossNames": [
+      "Beta Cthon",
+      "Lieutenant Raena",
+      "Commander Kallin~?~Commander Kallin|Alpha Cthon"
+    ],
+    "BossIds": {
+      "Beta Cthon": {
+        "All": [
+          4056948798390272
+        ]
+      },
+      "Lieutenant Raena": {
+        "All": [
+          4071482967719936
+        ]
+      },
+      "Commander Kallin": {
+        "All": [
+          3958843155415040,
+          3973682267422720
+        ]
+      }
+    },
+    "RequiredIdsForKill": {
+      "Commander Kallin": {
+        "All": [
+          3958843155415040
+        ]
+      }
+    }
+  },
+  {
+    "Name": "Done and Dusted",
+    "LogName": "Dust Viper Den",
+    "LogId": 833571547775750,
+    "EncounterType": "Uprising",
+    "BossNames": [
+      "Jai Quallo",
+      "Crack-Shot Aggy",
+      "Rakesh the Foul",
+      "Viper Walker",
+      "Bel Nerodia and G9-RX~?~Bel Nerodia|G9-RX"
+    ],
+    "BossIds": {
+      "Jai Quallo": {
+        "All": [
+          3958817385611264
+        ]
+      },
+      "Crack-Shot Aggy": {
+        "All": [
+          3958830270513152
+        ]
+      },
+      "Rakesh the Foul": {
+        "All": [
+          3958813090643968
+        ]
+      },
+      "Viper Walker": {
+        "All": [
+          3958834565480448
+        ]
+      },
+      "Bel Nerodia and G9-RX": {
+        "All": [
+          3959233997438976,
+          3958838860447744
+        ]
+      }
+    }
+  },
+  {
+    "Name": "Firefrost",
+    "LogName": "Firefrost Lavaworks",
+    "LogId": 833571547775752,
+    "EncounterType": "Uprising",
+    "BossNames": [
+      "Refactored Battle Droid",
+      "Forgemaster Droub~?~Forgemaster Droub|Autonomous Walker JS-MW1"
+    ],
+    "BossIds": {
+      "Refactored Battle Droid": {
+        "All": [
+          3943866604453888
+        ]
+      },
+      "Forgemaster Droub": {
+        "All": [
+          3943892374257664,
+          3943888079290368
+        ]
+      }
+    },
+    "RequiredIdsForKill": {
+      "Forgemaster Droub": {
+        "All": [
+          3943892374257664
+        ]
+      }
+    }
+  },
+  {
+    "Name": "Fractured",
+    "LogName": "Vanguard Station",
+    "LogId": 833571547775759,
+    "EncounterType": "Uprising",
+    "BossNames": [
+      "Lord Anril and Major Korven~?~Lord Anril|Major Korven"
+    ],
+    "BossIds": {
+      "Lord Anril and Major Korven": {
+        "All": [
+          3936470670770176,
+          3936474965737472
+        ]
+      }
+    }
+  },
+  {
+    "Name": "Inferno",
+    "LogName": "Volcano Base",
+    "LogId": 833571547775748,
+    "EncounterType": "Uprising",
+    "BossNames": [
+      "Lord Wrad",
+      "T4-9K Excavator",
+      "Lord Zanisk and Lord Adacin~?~Lord Zanisk|Lord Adacin"
+    ],
+    "BossIds": {
+      "Lord Wrad": {
+        "All": [
+          3923899301494784
+        ]
+      },
+      "T4-9K Excavator": {
+        "All": [
+          3922619401240576
+        ]
+      },
+      "Lord Zanisk and Lord Adacin": {
+        "All": [
+          3920935774060544,
+          3922920048951296
+        ]
+      }
+    }
+  },
+  {
+    "Name": "Landing Party",
+    "LogName": "Landing Party",
+    "LogId": 833571547775766,
+    "EncounterType": "Uprising",
+    "BossNames": [
+      "Scout Captain Sterla",
+      "Skytrooper Ambush~?~Skytrooper Recon Technician|Skytrooper Recon Medic",
+      "Primal Gargantuan",
+      "Commander Tassar~?~Commander Tassar|W4-R"
+    ],
+    "BossIds": {
+      "Scout Captain Sterla": {
+        "All": [
+          3958692831559680
+        ]
+      },
+      "Skytrooper Ambush": {
+        "All": [
+          3969378710192128,
+          3969374415224832
+        ]
+      },
+      "Primal Gargantuan": {
+        "All": [
+          3973205526052864
+        ]
+      },
+      "Commander Tassar": {
+        "All": [
+          3958688536592384,
+          3965620613808128
+        ]
+      }
+    },
+    "RequiredIdsForKill": {
+      "Commander Tassar": {
+        "All": [
+          3958688536592384
+        ]
+      }
+    }
+  },
+  {
+    "Name": "Trench Runner",
+    "LogName": "Trench Runner",
+    "LogId": 833571547775753,
+    "EncounterType": "Uprising",
+    "BossNames": [
+      "Lieutenant Jom Shomo",
+      "Captain Dakarus Garnik",
+      "Major Nayva Isoder",
+      "General Amos Rike~?~General Amos Rike|General Rike's Hover Tank"
+    ],
+    "BossIds": {
+      "Lieutenant Jom Shomo": {
+        "All": [
+          4061299600261120
+        ]
+      },
+      "Captain Dakarus Garnik": {
+        "All": [
+          4061291010326528
+        ]
+      },
+      "Major Nayva Isoder": {
+        "All": [
+          4061295305293824
+        ]
+      },
+      "General Amos Rike": {
+        "All": [
+          3958765846003712,
+          3976774643875840
+        ]
+      }
+    },
+    "RequiredIdsForKill": {
+      "General Amos Rike": {
+        "All": [
+          3958765846003712
+        ]
+      }
+    }
+  },
+  {
+    "Name": "Trial and Error",
+    "LogName": "Trial and Error",
+    "LogId": 833571547775767,
+    "EncounterType": "Uprising",
+    "BossNames": [
+      "Marlon Fenn",
+      "Icarr and Nyris Ko~?~Icarr Ko|Nyris Ko",
+      "Alirra Semhess"
+    ],
+    "BossIds": {
+      "Marlon Fenn": {
+        "All": [
+          3941564501983232
+        ]
+      },
+      "Icarr and Nyris Ko": {
+        "All": [
+          3944558094188544,
+          3944566684123136,
+          3941663286231040,
+          3944605338828800,
+          4069661901586432,
+          3944562389155840,
+          3944596748894208,
+          3941658991263744,
+          3944609633796096,
+          4069666196553728
+        ]
+      },
+      "Alirra Semhess": {
+        "All": [
+          3941616041590784,
+          3945133619806208,
+          3945137914773504,
+          3941680466100224
+        ]
+      }
+    },
+    "RequiredTargetGroups": {
+      "Icarr and Nyris Ko": [
+        [
+          3944558094188544,
+          3944566684123136,
+          3941663286231040,
+          3944605338828800,
+          4069661901586432
+        ],
+        [
+          3944562389155840,
+          3944596748894208,
+          3941658991263744,
+          3944609633796096,
+          4069666196553728
+        ]
+      ],
+      "Alirra Semhess": [
+        [
+          3941616041590784,
+          3945133619806208,
+          3945137914773504,
+          3941680466100224
+        ]
+      ]
+    }
+  }
+]

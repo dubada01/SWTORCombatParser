@@ -32,7 +32,7 @@ namespace SWTORCombatParser.ViewModels.Leaderboard
                 if (value == null || value.Name.Contains("--"))
                     return;
                 selectedEncounter = value;
-                ShowPlayerCount = selectedEncounter.EncounterType != EncounterType.Flashpoint && selectedEncounter.Name != "Dummy Parsing";
+                ShowPlayerCount = !selectedEncounter.IsFourPlayer && selectedEncounter.Name != "Dummy Parsing";
                 if (!ShowPlayerCount)
                     selectedPlayerCount = "";
                 OnPropertyChanged("ShowPlayerCount");

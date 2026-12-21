@@ -54,7 +54,7 @@
                         </Grid>
                         <TextBlock Classes="label" Text="Content type"/>
                         <ComboBox ItemsSource="{Binding ActivityTypes}" SelectedItem="{Binding ActivityType}"/>
-                        <TextBlock Classes="label" Text="Operation / flashpoint / warzone"/>
+                        <TextBlock Classes="label" Text="Operation / flashpoint / uprising / warzone"/>
                         <ComboBox ItemsSource="{Binding Encounters}" SelectedItem="{Binding EncounterName}" MaxDropDownHeight="320"/>
                         <TextBlock Classes="label" Text="Boss"/>
                         <ComboBox ItemsSource="{Binding Bosses}" SelectedItem="{Binding BossName}" MaxDropDownHeight="320"/>
