@@ -37,7 +37,7 @@ namespace SWTORCombatParser.Utilities.Encounter_Selection
                 if (value.Name.Contains("--"))
                     return;
                 this.RaiseAndSetIfChanged(ref selectedEncounter, value);
-                ShowPlayerCount = ShowPlayerCount && selectedEncounter.EncounterType != EncounterType.Flashpoint;
+                ShowPlayerCount = ShowPlayerCount && !selectedEncounter.IsFourPlayer;
                 if (!ShowPlayerCount)
                     selectedPlayerCount = "";
                 SetSelectedEncounter();

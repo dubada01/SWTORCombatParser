@@ -23,7 +23,7 @@ namespace SWTORCombatParser.Model.CombatParsing
     }
     public class CombatDetector
     {
-        private List<long> _bossesKilledThisCombat = new List<long>();
+        private readonly HashSet<long> _bossesKilledThisCombat = new();
         private List<long> _bossesSeenThisCombat = new List<long>();
         private List<ulong> _combatResNames = new List<ulong> { 812826855735296, 808287075303424, 807217628446720, 814875555135488, 2940764107571200, 2940854301884416};
         private ulong _boonOfSpiritId = 3502674678906880;
@@ -58,7 +58,7 @@ namespace SWTORCombatParser.Model.CombatParsing
             _inCombatStartTime = DateTime.MinValue;
             _exitCombatDetectedTime = DateTime.MinValue;
             _bossCombat = false;
-            _bossesKilledThisCombat = new List<long>();
+            _bossesKilledThisCombat.Clear();
             _bossesSeenThisCombat = new List<long>();
             _parsingBossInfo = null;
             InCombat = false;
@@ -201,7 +201,7 @@ namespace SWTORCombatParser.Model.CombatParsing
                 if (bossKilled)
                 {
                     _bossesKilledThisCombat.Add(line.Target.LogId);
-                    if (_currentBossInfo.TargetsRequiredForKill.All(n => _bossesKilledThisCombat.Contains(n)) || (_currentBossInfo.IsOpenWorld && _currentBossInfo.TargetIds.Contains(line.Target.LogId)))
+                    if (_currentBossInfo.HasRequiredDeaths(_bossesKilledThisCombat))
                     {
                         return EndCombat();
                     }

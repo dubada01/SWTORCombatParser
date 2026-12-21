@@ -540,6 +540,76 @@ public class CombatLogIndexTests
         Assert.That(CombatLogStateBuilder.CurrentState, Is.SameAs(liveState));
     }
 
+    [TestCase("Story", 836045448953658L)]
+    [TestCase("Veteran", 836045448953657L)]
+    [TestCase("Master", 836045448953659L)]
+    public async Task UprisingRequiresOneDeathPerBossAcrossAlternateForms(string mode, long id)
+    {
+        File.WriteAllLines(Path.Combine(_logs, "combat_2026-11-06_10_00_00.txt"), new[]
+        {
+            Area("10:00:00.000", $"Cult of Gethul {{833571547775751}} 4 Player {mode} {{{id}}}"),
+            Event("10:00:01.000", "EnterCombat {836045448945489}"),
+            Hit("10:00:02.000", "Skurr {3980365236535296}:42"),
+            Death("10:00:03.000", "Skurr {3980365236535296}:42"),
+            Event("10:00:04.000", "ExitCombat {836045448945490}"),
+            Event("10:01:00.000", "EnterCombat {836045448945489}"),
+            Hit("10:01:01.000", "Skurr {4064044084363264}:43"),
+            Death("10:01:02.000", "Skurr {4064044084363264}:43"),
+            Death("10:01:03.000", "Velloc {4064048379330560}:44"),
+            Event("10:01:04.000", "ExitCombat {836045448945490}")
+        });
+        var fights = (await Service().RefreshAsync(_logs)).Single().Encounters;
+        Assert.That(fights.Select(e => e.Outcome), Is.EqualTo(new[] { "Attempt", "Kill" }));
+        Assert.That(fights.All(e => e.ActivityType == "Uprising" && e.EncounterName == "Destroyer of Worlds" &&
+            e.BossName == "Skurr and Velloc" && e.PlayerCount == 4 && e.Difficulty == mode), Is.True);
+    }
+
+    [TestCase("The Works {833571547775760}", "Alpha Cthon {3973682267422720}:42", "Commander Kallin {3958843155415040}:43", "Commander Kallin")]
+    [TestCase("Firefrost Lavaworks {833571547775752}", "Autonomous Walker JS-MW1 {3943888079290368}:42", "Forgemaster Droub {3943892374257664}:43", "Forgemaster Droub")]
+    public async Task UprisingFinalBossCanFinishAfterAnEarlierPhase(string area, string phase, string final, string boss)
+    {
+        File.WriteAllLines(Path.Combine(_logs, "combat_2026-11-06_10_00_00.txt"), new[]
+        {
+            Area("10:00:00.000", area + " 4 Player Veteran {836045448953657}"),
+            Event("10:00:01.000", "EnterCombat {836045448945489}"),
+            Hit("10:00:02.000", phase),
+            Death("10:00:03.000", phase),
+            Event("10:00:04.000", "ExitCombat {836045448945490}"),
+            Event("10:01:00.000", "EnterCombat {836045448945489}"),
+            Hit("10:01:01.000", final),
+            Death("10:01:02.000", final),
+            Event("10:01:03.000", "ExitCombat {836045448945490}")
+        });
+        var fights = (await Service().RefreshAsync(_logs)).Single().Encounters;
+        Assert.That(fights.Select(e => e.Outcome), Is.EqualTo(new[] { "Attempt", "Kill" }));
+        Assert.That(fights.Last().BossName, Is.EqualTo(boss));
+    }
+
+    [Test]
+    public void UprisingRoutesHaveFourPlayerTimeTrialEntries()
+    {
+        var areas = Newtonsoft.Json.JsonConvert.DeserializeObject<List<EncounterInfo>>(
+            File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "DataStructures", "EncounterInfo", "UprisingInfo.json")));
+        Assert.That(areas.Select(a => a.LogId).Distinct().Count(), Is.EqualTo(10));
+        var entered = new DateTime(2026, 11, 6);
+        var recorder = new SWTORCombatParser.Model.CloudRaiding.EncounterTimeTrialRecorder();
+        foreach (var area in areas)
+        {
+            var encounter = EncounterInfo.GetCopy(area);
+            encounter.Difficutly = "Master";
+            encounter.NumberOfPlayer = "4";
+            Assert.That(encounter.IsFourPlayer && !encounter.IsPvpEncounter, Is.True);
+            var route = SWTORCombatParser.Model.RunRace.RunRouteCatalog.Find(area.Name);
+            Assert.That(encounter.BossInfos.Select(b => b.EncounterName), Is.EqualTo(route.Bosses));
+            Assert.That(route.IsComplete(new[] { route.CompletionBoss }), Is.True);
+            var entry = recorder.CreateEntry(encounter, route.CompletionBoss, true, entered,
+                entered.AddSeconds(10), entered.AddMinutes(1), "Tester");
+            Assert.That(entry.PlayerCount, Is.EqualTo("4"));
+            Assert.That(entry.Encounter, Is.EqualTo(area.Name));
+            Assert.That(entry.Difficulty, Is.EqualTo("Master"));
+        }
+    }
+
     private CombatLogIndexService Service() => new(_cache, _metadata);
     private static string[] SimpleCombat() => new[]
     {

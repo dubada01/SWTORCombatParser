@@ -579,5 +579,108 @@
       "Soul Coil",
       "The Curse"
     ]
+  },
+  {
+    "Encounter": "Crimson Fang",
+    "RequireFirstBoss": false,
+    "CompletionBoss": "Elarea Aldraste",
+    "Bosses": [
+      "Jor \"Oneshot\" Mesok",
+      "Takkan Russco",
+      "KT-55 and PR-98",
+      "Elarea Aldraste"
+    ]
+  },
+  {
+    "Encounter": "Destroyer of Worlds",
+    "RequireFirstBoss": false,
+    "CompletionBoss": "Jedi Master Adelade",
+    "Bosses": [
+      "Chief Engineer Penzaren",
+      "Skurr and Velloc",
+      "The Caller in the Dark",
+      "Jedi Master Adelade"
+    ]
+  },
+  {
+    "Encounter": "Divided We Fall",
+    "RequireFirstBoss": false,
+    "CompletionBoss": "Commander Kallin",
+    "Bosses": [
+      "Beta Cthon",
+      "Lieutenant Raena",
+      "Commander Kallin"
+    ]
+  },
+  {
+    "Encounter": "Done and Dusted",
+    "RequireFirstBoss": false,
+    "CompletionBoss": "Bel Nerodia and G9-RX",
+    "Bosses": [
+      "Jai Quallo",
+      "Crack-Shot Aggy",
+      "Rakesh the Foul",
+      "Viper Walker",
+      "Bel Nerodia and G9-RX"
+    ]
+  },
+  {
+    "Encounter": "Firefrost",
+    "RequireFirstBoss": false,
+    "CompletionBoss": "Forgemaster Droub",
+    "Bosses": [
+      "Refactored Battle Droid",
+      "Forgemaster Droub"
+    ]
+  },
+  {
+    "Encounter": "Fractured",
+    "RequireFirstBoss": false,
+    "CompletionBoss": "Lord Anril and Major Korven",
+    "Bosses": [
+      "Lord Anril and Major Korven"
+    ]
+  },
+  {
+    "Encounter": "Inferno",
+    "RequireFirstBoss": false,
+    "CompletionBoss": "Lord Zanisk and Lord Adacin",
+    "Bosses": [
+      "Lord Wrad",
+      "T4-9K Excavator",
+      "Lord Zanisk and Lord Adacin"
+    ]
+  },
+  {
+    "Encounter": "Landing Party",
+    "RequireFirstBoss": false,
+    "CompletionBoss": "Commander Tassar",
+    "Bosses": [
+      "Scout Captain Sterla",
+      "Skytrooper Ambush",
+      "Primal Gargantuan",
+      "Commander Tassar"
+    ]
+  },
+  {
+    "Encounter": "Trench Runner",
+    "RequireFirstBoss": false,
+    "CompletionBoss": "General Amos Rike",
+    "Bosses": [
+      "Lieutenant Jom Shomo",
+      "Captain Dakarus Garnik",
+      "Major Nayva Isoder",
+      "General Amos Rike"
+    ]
+  },
+  {
+    "Encounter": "Trial and Error",
+    "RequireFirstBoss": false,
+    "CompletionBoss": "Alirra Semhess",
+    "Bosses": [
+      "Marlon Fenn",
+      "Icarr and Nyris Ko",
+      "Alirra Semhess"
+    ]
   }
 ]

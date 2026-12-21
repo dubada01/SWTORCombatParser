@@ -73,7 +73,7 @@ namespace SWTORCombatParser.ViewModels.Overlays.Notes
 
             var raids = EncounterLoader.SupportedEncounters.Where(e => e.EncounterType == EncounterType.Operation).Select(r => r.Name);
             var lair = EncounterLoader.SupportedEncounters.Where(e => e.EncounterType == EncounterType.Lair).Select(r => r.Name);
-            var flashpoints = EncounterLoader.SupportedEncounters.Where(e => e.EncounterType == EncounterType.Flashpoint).Select(r => r.Name).Order();
+            var flashpoints = EncounterLoader.SupportedEncounters.Where(e => e.IsFourPlayer).Select(r => r.Name).Order();
 
             AvailableRaids.AddRange(raids);
             AvailableRaids.AddRange(lair);

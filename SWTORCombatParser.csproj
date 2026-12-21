@@ -1,7 +1,7 @@
 <Project Sdk="Microsoft.NET.Sdk" TreatAsLocalProperty="VersionPrefix">
 
   <PropertyGroup>
-    <VersionPrefix Condition="'$(VersionPrefix)' == ''">2.11.0</VersionPrefix>
+    <VersionPrefix Condition="'$(VersionPrefix)' == ''">2.12.0</VersionPrefix>
     <OutputType>WinExe</OutputType>
     <TargetFramework>net8.0</TargetFramework>
     <ApplicationIcon>OrbsIcon.ico</ApplicationIcon>
@@ -189,6 +189,7 @@
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
     </Content>
     <Content Include="DataStructures\EncounterInfo\RunRouteCatalog.json" CopyToOutputDirectory="PreserveNewest" />
+    <Content Include="DataStructures\EncounterInfo\UprisingInfo.json" CopyToOutputDirectory="PreserveNewest" />
     <Content Include="DataStructures\EncounterInfo\FlashpointInfo.json">
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
     </Content>

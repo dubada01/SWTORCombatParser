@@ -171,7 +171,7 @@ public sealed class RunRaceService : IDisposable
     }
 
     private static bool IsEligible(EncounterInfo encounter) => encounter != null && !encounter.IsOpenWorld &&
-        encounter.BossInfos.Count > 0 && (encounter.EncounterType == EncounterType.Flashpoint ||
+        encounter.BossInfos.Count > 0 && (encounter.IsFourPlayer ||
         encounter.EncounterType is EncounterType.Operation or EncounterType.Lair && encounter.Difficutly == "Story");
 
     private static RunCohort Cohort(EncounterInfo info) => new(info.Name, info.Difficutly, RunRouteIdentity.GroupSize(info.NumberOfPlayer));
@@ -180,7 +180,7 @@ public sealed class RunRaceService : IDisposable
     {
         var definition = RunRouteCatalog.Find(encounter.Name);
         tracker.Begin(Cohort(encounter), encounter.BossInfos.Select(b => b.EncounterName), entered,
-            definition?.RequireFirstBoss ?? encounter.EncounterType != EncounterType.Flashpoint, definition?.CompletionBoss);
+            definition?.RequireFirstBoss ?? !encounter.IsFourPlayer, definition?.CompletionBoss);
     }
 
     private void RememberRun(RunRaceTracker tracker)
@@ -449,7 +449,7 @@ public sealed class RunRaceService : IDisposable
             {
                 if (_disposed) return;
                 _ghosts = ghosts;
-                if (DisplayTracker == null) _snapshot = RunRaceSnapshot.Empty with { Status = $"{ghosts.Count} local ghosts available. Enter a Story operation or flashpoint to race." };
+                if (DisplayTracker == null) _snapshot = RunRaceSnapshot.Empty with { Status = $"{ghosts.Count} local ghosts available. Enter a Story operation, flashpoint or uprising to race." };
                 // Keep the current race's reference stable after finishing/saving.
                 else if (!DisplayTracker.IsComplete) SelectGhost();
                 PublishLocked();
@@ -613,7 +613,7 @@ public sealed class RunRaceService : IDisposable
         _snapshot = (DisplayTracker?.Snapshot(_ghost, _ghostMode, status) ?? RunRaceSnapshot.Empty with
         {
             GhostMode = _ghostMode,
-            Status = status.Length > 0 ? status : _ghosts.Count > 0 ? $"{_ghosts.Count} local ghosts available. Enter a Story operation or flashpoint to race." : RunRaceSnapshot.Empty.Status
+            Status = status.Length > 0 ? status : _ghosts.Count > 0 ? $"{_ghosts.Count} local ghosts available. Enter a Story operation, flashpoint or uprising to race." : RunRaceSnapshot.Empty.Status
         }) with
         {
             RouteKey = _routeKey, Routes = Routes(), IsHistorical = DisplayIsHistorical,

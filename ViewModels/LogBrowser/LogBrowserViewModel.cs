@@ -53,7 +53,7 @@ public sealed class LogBrowserViewModel : ReactiveObject, IDisposable
     }
 
     public string DirectoryPath { get; }
-    public IReadOnlyList<string> ActivityTypes { get; } = new[] { All, "Operation", "Flashpoint", "PvP", "Other" };
+    public IReadOnlyList<string> ActivityTypes { get; } = new[] { All, "Operation", "Flashpoint", "Uprising", "PvP", "Other" };
     public IReadOnlyList<string> Encounters { get => _encounters; private set => this.RaiseAndSetIfChanged(ref _encounters, value); }
     public IReadOnlyList<string> Bosses { get => _bosses; private set => this.RaiseAndSetIfChanged(ref _bosses, value); }
     public IReadOnlyList<string> Difficulties { get => _difficulties; private set => this.RaiseAndSetIfChanged(ref _difficulties, value); }

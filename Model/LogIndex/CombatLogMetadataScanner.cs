@@ -16,7 +16,7 @@ namespace SWTORCombatParser.Model.LogIndex;
 /// <summary>A lightweight, isolated reader of area, player, and combat boundaries; no live parser state or event publication.</summary>
 internal sealed class CombatLogMetadataScanner
 {
-    internal const int ScanVersion = 3;
+    internal const int ScanVersion = 4;
     private readonly Dictionary<ulong, Area> _areas = new();
     private readonly Dictionary<string, Area> _areasByName = new(StringComparer.OrdinalIgnoreCase);
     private readonly Dictionary<long, string> _worldBosses = new();
@@ -26,6 +26,7 @@ internal sealed class CombatLogMetadataScanner
     {
         ReadAreas(Path.Combine(metadataDirectory, "RaidNames.json"), "Operation");
         ReadAreas(Path.Combine(metadataDirectory, "FlashpointInfo.json"), "Flashpoint");
+        ReadAreas(Path.Combine(metadataDirectory, "UprisingInfo.json"), "Uprising");
         ReadAreas(Path.Combine(metadataDirectory, "PVPAreaNames.json"), "PvP");
         var worldFile = Path.Combine(metadataDirectory, "OpenWorldBosses.json");
         if (File.Exists(worldFile))

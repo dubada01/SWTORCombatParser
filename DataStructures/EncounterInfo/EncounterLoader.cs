@@ -69,6 +69,7 @@ namespace SWTORCombatParser.DataStructures.EncounterInfo
                 SupportedEncounters = pvpMatches;
                 SupportedEncounters.AddRange(raids);
                 SupportedEncounters.AddRange(flashpoints);
+                SupportedEncounters.AddRange(JsonConvert.DeserializeObject<List<EncounterInfo>>(File.ReadAllText(@"DataStructures/EncounterInfo/UprisingInfo.json")));
                 SupportedEncounters.Add(new EncounterInfo
                 {
                     EncounterType = EncounterType.OpenWorld,

@@ -42,7 +42,7 @@ public sealed class RunRaceViewModel : ReactiveObject, IDisposable
     }
     public string GhostMode { get => _snapshot.GhostMode; set { if (!_updating && value != null && value != _snapshot.GhostMode) _service.SetGhostMode(value); } }
     public string Title => _snapshot.Cohort?.Encounter ?? "Run Race";
-    public string Details => _snapshot.Cohort == null ? "Story operations & flashpoints"
+    public string Details => _snapshot.Cohort == null ? "Story operations, flashpoints & uprisings"
         : $"{_snapshot.Cohort.Difficulty} · {_snapshot.Cohort.GroupSize.Replace(" Players", "", StringComparison.OrdinalIgnoreCase).Replace(" Player", "", StringComparison.OrdinalIgnoreCase)} players · " +
             (_snapshot.IsHistorical ? $"recorded {_snapshot.Entered:MMM d, yyyy HH:mm}" : "timed from area entry");
     public string Status => _snapshot.Status;
@@ -76,7 +76,7 @@ public sealed class RunRaceViewModel : ReactiveObject, IDisposable
     {
         get
         {
-            if (!HasRun) return "Enter a Story operation or flashpoint to start";
+            if (!HasRun) return "Enter a Story operation, flashpoint or uprising to start";
             if (_snapshot.IsComplete) return "Route finished · " + ProgressLabel;
             if (_snapshot.IsHistorical) return "Recorded encounter · " + ProgressLabel;
             if (_snapshot.IsPaused) return "Monitoring stopped · resume live parsing to continue";
