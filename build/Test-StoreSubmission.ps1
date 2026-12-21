@@ -16,12 +16,12 @@ function Assert-Throws([scriptblock]$action, [string]$pattern) {
 $modulePath = Join-Path $PSScriptRoot 'StoreSubmission.psm1'
 $fixtureRoot = Join-Path (Split-Path $PSScriptRoot) ('.store-packages/api-tests-' + [guid]::NewGuid())
 New-Item -ItemType Directory -Path $fixtureRoot | Out-Null
-function New-Fixture($name, $identity) {
+function New-Fixture($name, $identity, $displayName='Old Republic: Battle Parser', $language='EN-US') {
     $innerPath = Join-Path $fixtureRoot "$name.appx"
     $inner = [IO.Compression.ZipFile]::Open($innerPath, [IO.Compression.ZipArchiveMode]::Create)
     try {
         $writer = [IO.StreamWriter]::new($inner.CreateEntry('AppxManifest.xml').Open())
-        try { $writer.Write('<Package><Identity Name="' + $identity + '" Publisher="CN=BA3DD863-3798-48E1-9914-1F93B78F55BD" Version="2.3.1.0" ProcessorArchitecture="x64"/><Applications><Application EntryPoint="Windows.FullTrustApplication"/></Applications></Package>') }
+        try { $writer.Write('<Package><Identity Name="' + $identity + '" Publisher="CN=BA3DD863-3798-48E1-9914-1F93B78F55BD" Version="2.3.1.0" ProcessorArchitecture="x64"/><Properties><DisplayName>' + $displayName + '</DisplayName></Properties><Resources><Resource Language="' + $language + '"/></Resources><Applications><Application EntryPoint="Windows.FullTrustApplication"><VisualElements DisplayName="Old Republic: Battle Parser"/></Application></Applications></Package>') }
         finally { $writer.Dispose() }
     } finally { $inner.Dispose() }
     $outerPath = Join-Path $fixtureRoot "$name.appxupload"
@@ -32,6 +32,8 @@ function New-Fixture($name, $identity) {
 }
 $good = New-Fixture 'Orbs_2.3.1.0_x64' '37053DubaTech.OldRepublicBattleParser'
 $bad = New-Fixture 'TestIdentity' 'DubaTech.Orbs.PackagingTest'
+$wrongName = New-Fixture 'WrongName' '37053DubaTech.OldRepublicBattleParser' 'ZarnParse'
+$wrongLanguage = New-Fixture 'WrongLanguage' '37053DubaTech.OldRepublicBattleParser' 'Old Republic: Battle Parser' 'fr-FR'
 $script:state = $null
 function Reset-Mocks {
     $module = Import-Module $modulePath -Force -PassThru
@@ -43,9 +45,14 @@ function Reset-Mocks {
         function script:Invoke-OrbsStoreRequest {
             param($Method,$Path,$Token,$Body)
             $script:TestState.Calls.Add("$Method $Path")
-            if ($Method -eq 'Put') { $script:TestState.Put=$Body; return }
+            if ($Method -eq 'Put') { $script:TestState.Put=$Body; return $Body }
             if ($Path.EndsWith('/status')) { return @{status=$(if($script:TestState.Pending){'PendingCommit'}else{'Published'});statusDetails=@{errors=@()}} }
             if ($Path.EndsWith('/commit')) { return @{} }
+            if ($Method -eq 'Get' -and $Path.EndsWith('/submissions/12345') -and $script:TestState.Put) {
+                $title = if ($script:TestState.DraftTitle) { $script:TestState.DraftTitle } else { 'Old Republic: Battle Parser' }
+                return @{listings=@{'en-us'=@{baseListing=@{title=$title}}};status='PendingCommit'
+                    applicationPackages=$script:TestState.Put.applicationPackages}
+            }
             if ($Method -eq 'Get' -and $Path.EndsWith('/submissions/999')) {
                 return @{id='999';fileUploadUrl='https://example.blob.core.windows.net/test?sig=mock';flightPackages=@()}
             }
@@ -53,10 +60,17 @@ function Reset-Mocks {
                 return @{id='12345';fileUploadUrl='https://example.blob.core.windows.net/test?sig=mock'
                     applicationPackages=@(@{fileName='old.appx';fileStatus='Uploaded';architecture='ARM64'})
                     flightPackages=@(@{fileName='old.appx';fileStatus='Uploaded';architecture='ARM64'})
-                    listings=@{'en-us'=@{baseListing=@{description='Keep this'}}};pricing=@{priceId='Free'} }
+                    listings=@{'en-us'=@{baseListing=@{title='Old Republic: Battle Parser';description='Keep this'}}};pricing=@{priceId='Free'} }
             }
             if ($Path -match '/submissions/') {
-                return @{applicationPackages=@(@{version=$script:TestState.Version;architecture='x64'})
+                $title = if ($script:TestState.BadPublishedTitle) { 'ZarnParse' } else { 'Old Republic: Battle Parser' }
+                $packages = @(@{version=$script:TestState.Version;architecture='x64';fileStatus='Uploaded'})
+                if ($script:TestState.StatusTest) {
+                    $packages += @(@{version='2.9.0.0';architecture='x64';fileStatus='Uploaded'},
+                        @{version='2.15.0.0';architecture='x64';fileStatus='PendingUpload'})
+                }
+                return @{status='Published';listings=@{'en-us'=@{baseListing=@{title=$title}}}
+                    applicationPackages=$packages
                     flightPackages=@(@{version=$script:TestState.Version;architecture='x64'})}
             }
             if ($Path -match '/flights/') {
@@ -64,7 +78,7 @@ function Reset-Mocks {
                     pendingFlightSubmission=$(if($script:TestState.Pending){@{id='999'}}else{$null})
                     lastPublishedFlightSubmission=$(if($script:TestState.Version){@{id='111'}}else{$null})}
             }
-            return @{packageIdentityName=$(if($script:TestState.WrongApp){'wrong'}else{'37053DubaTech.OldRepublicBattleParser'})
+            return @{primaryName='ZarnParse';packageIdentityName=$(if($script:TestState.WrongApp){'wrong'}else{'37053DubaTech.OldRepublicBattleParser'})
                 publisherName='CN=BA3DD863-3798-48E1-9914-1F93B78F55BD'
                 pendingApplicationSubmission=$(if($script:TestState.Pending){@{id='999'}}else{$null})
                 lastPublishedApplicationSubmission=$(if($script:TestState.Version){@{id='111'}}else{$null})}
@@ -80,6 +94,8 @@ $flight = '11111111-2222-3333-4444-555555555555'
 Reset-Mocks
 $plan = Invoke-OrbsStoreRelease -PackagePath $good
 Assert-That ($plan.Action -eq 'Plan' -and $plan.Version -eq '2.3.1.0') 'Offline plan did not inspect the package.'
+Assert-Throws { Invoke-OrbsStoreRelease -PackagePath $wrongName } 'Unexpected Store package name'
+Assert-Throws { Invoke-OrbsStoreRelease -PackagePath $wrongLanguage } 'missing en-US'
 Assert-That ($state.Calls.Count -eq 0) 'Plan contacted the network.'
 Assert-Throws { Invoke-OrbsStoreRelease -PackagePath $bad } 'not the Orbs Store identity'
 Assert-Throws { Invoke-OrbsStoreRelease -Action Submit -PackagePath $good } 'FlightId'
@@ -113,6 +129,23 @@ Assert-That ($state.Put.targetPublishMode -eq 'Immediate') 'Explicit automatic p
 Assert-That ($state.Put.listings.'en-us'.baseListing.releaseNotes -eq 'Search combat logs by keyword.') 'Release notes did not reach the en-US listing.'
 Assert-That ($state.Put.listings.'en-us'.baseListing.description -eq 'Keep this') 'Updating release notes altered the listing description.'
 
+Reset-Mocks
+$state.DraftTitle = 'ZarnParse'
+Assert-Throws { Invoke-OrbsStoreRelease -Action Submit -Target Production -PackagePath $good -WarningAction SilentlyContinue } 'Unexpected public Store title'
+Assert-That (!($state.Calls -match '^(Upload$|Post .*/commit$)')) 'Uploaded or committed after the Store changed the public title.'
+
+Reset-Mocks
+$state.Version = '2.2.0.0'
+$state.DraftTitle = 'Unexpected name'
+Assert-Throws { Invoke-OrbsStoreRelease -Action Submit -Target Production -PackagePath $good -WarningAction SilentlyContinue } 'Unexpected public Store title'
+Assert-That (!($state.Calls -match '^(Upload$|Post .*/commit$)')) 'An unrelated draft name reached upload.'
+
+Reset-Mocks
+$state.Version = '2.2.0.0'
+$state.DraftTitle = 'ZarnParse'
+$result = Invoke-OrbsStoreRelease -Action Submit -Target Production -PackagePath $good -WarningAction SilentlyContinue
+Assert-That ($state.Calls -match 'Post .*/commit$') 'Verified draft primaryName fallback blocked the production package.'
+
 foreach ($case in @('Pending','NoGroups','WrongApp','Version','UploadFails')) {
     Reset-Mocks
     $state[$case] = if ($case -eq 'Version') { '2.3.1.0' } else { $true }
@@ -122,8 +155,13 @@ foreach ($case in @('Pending','NoGroups','WrongApp','Version','UploadFails')) {
     if($case -ne 'UploadFails'){Assert-That (@($state.Calls | Where-Object { $_ -like 'Post *' }).Count -eq 0) "Created a draft after $case failure."}
 }
 Reset-Mocks
+$state.StatusTest = $true
+$state.Version = '2.12.0.0'
 $status = Invoke-OrbsStoreRelease -Action Status -Target Production -SubmissionId '12345'
+Assert-That ($status.LatestX64 -eq '2.12.0.0' -and $status.Title -ceq 'Old Republic: Battle Parser') 'Wrong uploaded production version or listing title.'
 Assert-That ($status.Status -eq 'Published' -and @($state.Calls | Where-Object { $_ -like 'Post *' -or $_ -like 'Put *' }).Count -eq 0) 'Status caused a mutation.'
+$state.BadPublishedTitle = $true
+Assert-Throws { Invoke-OrbsStoreRelease -Action Status -Target Production -SubmissionId '12345' } 'Unexpected processed Store title'
 $module=Import-Module $modulePath -Force -PassThru
 $result=& $module {
     function script:Invoke-RestMethod { param($Method,$Uri,$Headers,$TimeoutSec,$MaximumRedirection,$ContentType,$Body,$ErrorAction) return @{contentType=$ContentType;body=[Text.Encoding]::UTF8.GetString($Body)} }

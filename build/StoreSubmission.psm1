@@ -3,6 +3,7 @@ $ErrorActionPreference = 'Stop'
 $script:StoreBase = 'https://manage.devcenter.microsoft.com/v1.0/my'
 $script:AppId = '9P63T6ZQMHBZ'
 $script:Identity = '37053DubaTech.OldRepublicBattleParser'
+$script:ProductTitle = 'Old Republic: Battle Parser'
 $script:Publisher = 'CN=BA3DD863-3798-48E1-9914-1F93B78F55BD'
 
 function Get-OrbsStorePackageInfo {
@@ -25,6 +26,13 @@ function Get-OrbsStorePackageInfo {
             }
             if ($manifest.Package.Identity.ProcessorArchitecture -ne 'x64') { throw 'This release script currently supports the x64 Orbs package only.' }
             if ($manifest.Package.Applications.Application.EntryPoint -ne 'Windows.FullTrustApplication') { throw 'Expected the full-trust Orbs desktop application.' }
+            # For a matching Store listing language, Microsoft selects the name from the package.
+            $visual = $manifest.SelectSingleNode("//*[local-name()='Application']/*[local-name()='VisualElements']")
+            if ($manifest.Package.Properties.DisplayName -cne $script:ProductTitle -or
+                !$visual -or $visual.GetAttribute('DisplayName') -cne $script:ProductTitle -or
+                @($manifest.Package.Resources.Resource.Language) -notcontains 'en-US') {
+                throw 'Unexpected Store package name or missing en-US language. Check the embedded AppxManifest.xml.'
+            }
             $version = [version]$manifest.Package.Identity.Version
             if ($version.Revision -ne 0) { throw 'Store package versions must end in .0.' }
             [pscustomobject]@{
@@ -175,7 +183,18 @@ function Invoke-OrbsStoreRelease {
     $targetPath = if ($Target -eq 'Flight') { "$appPath/flights/$FlightId" } else { $appPath }
     if ($Action -eq 'Status') {
         $status = Invoke-OrbsStoreRequest -Method Get -Path "$targetPath/submissions/$SubmissionId/status" -Token $token
-        return [pscustomobject]@{ AppId=$script:AppId; Target=$Target; FlightId=$FlightId; SubmissionId=$SubmissionId; Status=$status.status; Details=$status.statusDetails }
+        $report = [ordered]@{ AppId=$script:AppId; Target=$Target; FlightId=$FlightId; SubmissionId=$SubmissionId; Status=$status.status; Details=$status.statusDetails }
+        if ($Target -eq 'Production') {
+            $current = Invoke-OrbsStoreRequest -Method Get -Path "$targetPath/submissions/$SubmissionId" -Token $token
+            $report.Title = $current.listings.'en-us'.baseListing.title
+            $report.LatestX64 = $current.applicationPackages |
+                Where-Object { $_.architecture -eq 'x64' -and $_.fileStatus -eq 'Uploaded' -and $_.version } |
+                Sort-Object { [version]$_.version } -Descending | Select-Object -First 1 -ExpandProperty version
+            if ($current.status -in @('PreProcessing','Certification','Publishing','Published') -and $report.Title -cne $script:ProductTitle) {
+                throw "Unexpected processed Store title for submission $SubmissionId. Check the live listing."
+            }
+        }
+        return [pscustomobject]$report
     }
     $app = Invoke-OrbsStoreRequest -Method Get -Path $appPath -Token $token
     if ($app.packageIdentityName -ne $script:Identity -or $app.publisherName -ne $script:Publisher) { throw 'The Partner Center app does not match the validated package identity/publisher.' }
@@ -193,6 +212,9 @@ function Invoke-OrbsStoreRelease {
     if ($SubmissionId -and !$pendingId) { throw 'The specified draft is not the current pending flight submission.' }
     if ($targetInfo[$publishedKey].id) {
         $published = Invoke-OrbsStoreRequest -Method Get -Path "$targetPath/submissions/$($targetInfo[$publishedKey].id)" -Token $token
+        if ($Target -eq 'Production' -and $published.listings.'en-us'.baseListing.title -cne $script:ProductTitle) {
+            throw 'Unexpected published Store title. Check the current English (United States) listing.'
+        }
         foreach ($old in $published[$packageKey]) {
             if ($old.version -and $old.architecture -eq 'x64' -and [version]$old.version -ge [version]$package.Version) {
                 throw "Version $($package.Version) is not newer than the target's existing x64 package $($old.version)."
@@ -210,7 +232,28 @@ function Invoke-OrbsStoreRelease {
     if ($newId -notmatch '^\d+$') { throw 'The API did not return a valid submission ID. Inspect Partner Center before retrying.' }
     try {
         $updated = New-OrbsSubmissionData -Submission $submission -Target $Target -FileName $package.FileName -PublishMode $PublishMode -ReleaseNotes $releaseNotes
-        Invoke-OrbsStoreRequest -Method Put -Path "$targetPath/submissions/$newId" -Token $token -Body $updated | Out-Null
+        if ($Target -eq 'Production' -and $updated.listings.'en-us'.baseListing.title -cne $script:ProductTitle) {
+            throw 'Unexpected public Store title in the cloned listing.'
+        }
+        $response = Invoke-OrbsStoreRequest -Method Put -Path "$targetPath/submissions/$newId" -Token $token -Body $updated
+        if ($Target -eq 'Production') {
+            if ($response.listings.'en-us'.baseListing.title -cne $script:ProductTitle) {
+                throw 'Unexpected public Store title in the update response.'
+            }
+            $saved = Invoke-OrbsStoreRequest -Method Get -Path "$targetPath/submissions/$newId" -Token $token
+            $savedTitle = $saved.listings.'en-us'.baseListing.title
+            if ($savedTitle -cne $script:ProductTitle) {
+                # During PendingCommit, this product can report the internal primaryName.
+                # Only accept that exact fallback for a verified en-US manifest and cloned listing.
+                $pending = @($saved.applicationPackages | Where-Object fileStatus -eq 'PendingUpload')
+                if ($saved.status -ne 'PendingCommit' -or $savedTitle -cne 'ZarnParse' -or
+                    $savedTitle -cne $app.primaryName -or $published.listings.'en-us'.baseListing.title -cne $script:ProductTitle -or
+                    $pending.Count -ne 1 -or $pending[0].fileName -cne $package.FileName) {
+                    throw 'Unexpected public Store title in the saved submission.'
+                }
+                Write-Warning "Draft $newId reports the internal name. Verify the processed title with -Action Status."
+            }
+        }
         Send-OrbsStoreUpload -UploadUrl $submission.fileUploadUrl -PackagePath $package.PackagePath
         Invoke-OrbsStoreRequest -Method Post -Path "$targetPath/submissions/$newId/commit" -Token $token | Out-Null
         [pscustomobject]@{ AppId=$script:AppId; Target=$Target; FlightId=$FlightId; SubmissionId=$newId
