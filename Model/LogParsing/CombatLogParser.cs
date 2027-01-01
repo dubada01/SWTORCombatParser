@@ -95,10 +95,28 @@ namespace SWTORCombatParser.Model.LogParsing
                 }
             }
             validLines.Add(combatStartLog);
-            for (int i = combatStartIndex + 1; i < endLog; i++)
+            var lastLine = Math.Min(endLog, logLines.Count - 1);
+            var combatEndId = "836045448945490";
+            var hasCombatEnd = false;
+            for (int i = combatStartIndex + 1; i <= lastLine; i++)
             {
-                if(logLines.Count > i)
-                    validLines.Add(logLines[i]);
+                validLines.Add(logLines[i]);
+                hasCombatEnd |= logLines[i].Contains(combatEndId);
+            }
+
+            // A boss fight ends at the boss' death, but ExitCombat can be logged seconds later.
+            // Include the lines up to it, unless another combat or area starts first.
+            if (!hasCombatEnd)
+            {
+                for (int i = lastLine + 1; i < logLines.Count; i++)
+                {
+                    if (logLines[i].Contains(combatStartId) || logLines[i].Contains(areaEnteredId))
+                        break;
+                    if (!logLines[i].Contains(combatEndId))
+                        continue;
+                    validLines.AddRange(logLines.GetRange(lastLine + 1, i - lastLine));
+                    break;
+                }
             }
             return validLines;
         }
