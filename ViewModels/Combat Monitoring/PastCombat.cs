@@ -255,10 +255,8 @@ namespace SWTORCombatParser.ViewModels.Combat_Monitoring
             if (combat.StartTime == DateTime.MinValue || !combat.AllLogs.Any())
                 return;
 
-            var lines = CombatExtractor.GetCombatLinesForCombat(
-                (int)combat.AllLogs.Keys.Where(v => v != 0).Min(),
-                (int)combat.AllLogs.Keys.Max(),
-                combat.LogFileName);
+            var (startLine, endLine) = CombatExtractor.GetPhysicalLineRange(combat);
+            var lines = CombatExtractor.GetCombatLinesForCombat(startLine, endLine, combat.LogFileName);
 
             var response = await ParselyUploader.TryUploadText(
                 lines,
